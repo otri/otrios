@@ -100,6 +100,9 @@ impl View {
         true
     }
     pub fn fit(&mut self, board: &state::Drawing, extent: [f32; 2]) {
+        self.fit_toolbar(board, extent, false);
+    }
+    pub fn fit_toolbar(&mut self, board: &state::Drawing, extent: [f32; 2], inline: bool) {
         self.active = None;
         if !board.strokes.iter().any(|s| !s.deleted) {
             self.center = self.options.reference.map(|n| f32::from(n) / 2.);
@@ -116,12 +119,17 @@ impl View {
             }
         }
         self.center = std::array::from_fn(|i| (low[i] + high[i]) / 2.);
-        let top = if extent[0] < 700. { 192. } else { 160. }
-            + if self.editor.tool == editor::Tool::Select {
-                64.
-            } else {
-                0.
-            };
+        let top = if inline {
+            132.
+        } else if extent[0] < 700. {
+            192.
+        } else {
+            160.
+        } + if self.editor.tool == editor::Tool::Select {
+            64.
+        } else {
+            0.
+        };
         let available = (extent[1] - top - 72.).max(1.);
         let scale = ((extent[0] - 64.).max(1.) / (high[0] - low[0]).max(80.))
             .min((available - 64.).max(1.) / (high[1] - low[1]).max(80.));
@@ -493,7 +501,7 @@ mod tests {
                     view.editor.zoom_menu = panel == 3;
                     let keyboard = Keyboard::default();
                     let mut nodes = view.nodes(&board, extent, 4_000_000_000);
-                    nodes.extend(view.chrome(extent, false, true, &keyboard));
+                    nodes.extend(view.chrome(extent, false, true, &keyboard, None));
                     Scene::new(canvas(0, Rect::new(0., 0., extent[0], extent[1]), nodes)).unwrap();
                 }
             }
@@ -506,7 +514,7 @@ mod tests {
         view.editor.properties = false;
         for extent in [[320., 300.], [400., 800.], [1280., 800.]] {
             let mut nodes = view.nodes(&board, extent, 4_000_000_000);
-            nodes.extend(view.chrome(extent, false, true, &keyboard));
+            nodes.extend(view.chrome(extent, false, true, &keyboard, None));
             nodes.extend(paint::keyboard_nodes(extent, &keyboard, false));
             Scene::new(canvas(0, Rect::new(0., 0., extent[0], extent[1]), nodes)).unwrap();
         }

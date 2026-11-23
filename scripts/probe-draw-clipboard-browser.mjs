@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';import {join} from 'node:path';
 const args=process.argv.slice(2),arg=(name,fallback)=>{const i=args.indexOf(name);return i<0?fallback:args[i+1];};
 const baseUrl=arg('--url','http://127.0.0.1:18994').replace(/\/$/,''),output=arg('--output','target/draw-text-clipboard');
 if(!['127.0.0.1','localhost'].includes(new URL(baseUrl).hostname)&&!args.includes('--allow-public-edits'))throw Error('Live acceptance writes Draw data; pass --allow-public-edits explicitly.');
+const space=arg('--space'),route=path=>baseUrl+path+(space?'?space='+encodeURIComponent(space):'');
 await mkdir(output,{recursive:true});
 const profile=await mkdtemp(join(tmpdir(),'otrios-draw-'));
 const browser=spawn(arg('--chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),['--headless=new','--enable-unsafe-swiftshader','--use-angle=swiftshader','--remote-debugging-port=0','--user-data-dir='+profile,'--no-first-run','about:blank'],{stdio:['ignore','ignore','pipe']});let socket;
@@ -17,14 +18,15 @@ try{
  const call=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++serial,timer=setTimeout(()=>{pending.delete(id);reject(Error(method));},20000);pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params,sessionId}));});
  const {targetId}=await call('Target.createTarget',{url:'about:blank'}),{sessionId}=await call('Target.attachToTarget',{targetId,flatten:true});
  const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},sessionId);if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
- await call('Runtime.enable',{},sessionId);await call('Page.enable',{},sessionId);await call('Network.enable',{},sessionId);await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);await call('Page.navigate',{url:baseUrl+'/draw'},sessionId);
- let ready=false;for(let i=0;i<300;i++){const s=await evaluate("({screen:document.querySelector('#revision')?.dataset.screen,error:document.querySelector('#error')?.textContent})");if(s.error)throw Error(s.error);if(s.screen==='touch-trace'){ready=true;break;}await new Promise(r=>setTimeout(r,100));}
+ await call('Runtime.enable',{},sessionId);await call('Page.enable',{},sessionId);await call('Network.enable',{},sessionId);await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);await call('Page.navigate',{url:route('/draw')},sessionId);
+ let ready=false;for(let i=0;i<300;i++){const s=await evaluate("({screen:document.querySelector('#revision')?.dataset.screen,error:document.querySelector('#error')?.textContent})");if(s.error)throw Error(s.error);if(s.screen==='touch-trace'&&await evaluate("!!JSON.parse(document.querySelector('#revision')?.dataset.runtimeResources||'{}').drawing")){ready=true;break;}await new Promise(r=>setTimeout(r,100));}
  const wait=async expression=>{for(let i=0;i<200;i++){if(await evaluate(expression))return;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out: '+expression+' state '+JSON.stringify(await evaluate("({data:{...document.querySelector('#revision')?.dataset},buttons:[...document.querySelectorAll('#controls button')].map(b=>b.getAttribute('aria-label'))})")));};
  const click=async label=>{console.log('Click',label);await wait(`[...document.querySelectorAll('#controls button')].some(b=>b.getAttribute('aria-label')===${JSON.stringify(label)})`);await evaluate(`[...document.querySelectorAll('#controls button')].find(b=>b.getAttribute('aria-label')===${JSON.stringify(label)}).click()`);await new Promise(r=>setTimeout(r,200));};
- const navigate=async route=>{await evaluate(`history.pushState(null,'',${JSON.stringify(route)});dispatchEvent(new PopStateEvent('popstate'))`);};
+ const navigate=async path=>{await evaluate(`history.pushState(null,'',${JSON.stringify(route(path))});dispatchEvent(new PopStateEvent('popstate'))`);};
  const input=async value=>{await wait("[...document.querySelectorAll('.canvas-editor')].some(i=>!i.disabled)");await evaluate(`(()=>{const i=[...document.querySelectorAll('.canvas-editor')].find(i=>!i.disabled);i.focus();i.value=${JSON.stringify(value)};i.setSelectionRange(i.value.length,i.value.length);i.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText'}));})()`);await new Promise(r=>setTimeout(r,300));};
  const resources=()=>evaluate("JSON.parse(document.querySelector('#revision').dataset.runtimeResources)");
  const state=()=>evaluate("({data:{...document.querySelector('#revision')?.dataset},buttons:[...document.querySelectorAll('#controls button')].map(b=>b.getAttribute('aria-label')),inputs:[...document.querySelectorAll('.canvas-editor')].map(i=>({value:i.value,disabled:i.disabled}))})");
+ if(!ready)throw Error('Drawing mount did not become ready');
  const initial=(await resources()).drawing.segments;
  await navigate('/brass-relay');await wait("document.querySelector('#revision')?.dataset.screen==='brass-relay'");
  await input('Relay → Draw 🖊\nSecond line');await click('Copy text');
@@ -56,7 +58,7 @@ try{
  await mouse('mousePressed',250,250,1);await mouse('mouseMoved',1000,550,1);await mouse('mouseReleased',1000,550);await click('Tool properties');
  const mixed="[...document.querySelectorAll('#controls button')].filter(b=>['Ink','Red','Green','Blue','Orange'].includes(b.getAttribute('aria-label'))).every(b=>b.getAttribute('aria-pressed')==='false')";
  await wait(mixed);const mixedShot=await call('Page.captureScreenshot',{format:'png'},sessionId);await writeFile(join(output,'draw-mixed-style.png'),Buffer.from(mixedShot.data,'base64'));await click('Green');await wait(checked('Green'));await click('Close panel');await click('Undo');await click('Tool properties');await wait(mixed);await click('Close panel');
- await mouse('mousePressed',650,410,1);await mouse('mouseMoved',730,450,1);await mouse('mouseReleased',730,450);await new Promise(r=>setTimeout(r,300));await click('Undo');await click('Redo');
+ await mouse('mousePressed',650,410,1);await mouse('mouseMoved',730,450,1);await mouse('mouseReleased',730,450);await new Promise(r=>setTimeout(r,300));await click('Undo');await click('Redo');await click('Undo');
  await click('Canvas scale and zoom options');await click('Zoom to selection');await click('Canvas scale and zoom options');await click('Zoom to fit');await click('Canvas scale and zoom options');await click('Reset zoom');
  await call('Emulation.setDeviceMetricsOverride',{width:400,height:800,deviceScaleFactor:1,mobile:false},sessionId);await new Promise(r=>setTimeout(r,300));await click('Pen (P)');await click('Tool properties');
  const style=await call('Page.captureScreenshot',{format:'png'},sessionId);await writeFile(join(output,'draw-phone-style.png'),Buffer.from(style.data,'base64'));

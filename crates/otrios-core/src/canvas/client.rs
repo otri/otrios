@@ -6641,6 +6641,7 @@ fn present_scene(m: &Mount, scene: &Scene) -> Result<Scene> {
             m.shell_appearance == oib_workspace::Appearance::Dark,
             m.binding.as_ref().is_none_or(|b| b.editable),
             &m.keyboard,
+            breadcrumbs::drawing_toolbar_slot(m),
         ));
         if view.editor.draft.is_some() {
             root.children.extend(super::drawing::paint::keyboard_nodes(

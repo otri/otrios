@@ -326,7 +326,13 @@ impl View {
         }
         b
     }
-    pub fn action(&mut self, code: u16, extent: [f32; 2], editable: bool) -> Result<Vec<Command>> {
+    pub fn action(
+        &mut self,
+        code: u16,
+        extent: [f32; 2],
+        editable: bool,
+        inline: bool,
+    ) -> Result<Vec<Command>> {
         if code < 5 {
             self.cancel();
             self.editor.tool =
@@ -375,14 +381,14 @@ impl View {
                 11 => {
                     self.zoom(0.8, extent.map(|n| n / 2.), extent);
                 }
-                12 => self.fit(&board, extent),
+                12 => self.fit_toolbar(&board, extent, inline),
                 13 => {
                     let mut selected = board;
                     selected
                         .strokes
                         .retain(|s| self.editor.selected.contains(&s.id));
                     if !selected.strokes.is_empty() {
-                        self.fit(&selected, extent);
+                        self.fit_toolbar(&selected, extent, inline);
                     }
                 }
                 14 => self.zoom = 1.,

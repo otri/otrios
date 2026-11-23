@@ -80,6 +80,9 @@ modifiers. Property controls label each differing property as mixed and leave
 its choices unselected. A chosen value applies to every applicable selected object; mixed
 ink/text selections expose both stroke and text properties. They preserve
 separate defaults for new objects.
+The toolbar occupies the first navigation row whenever the measured breadcrumb,
+account controls and six 48-unit tool targets fit; otherwise it uses a second
+row. Camera Fit reserves the resulting helper/action bounds.
 Properties open explicitly through Style; the narrow sheet and Help/Zoom menus
 scroll with a pinned close control.
 

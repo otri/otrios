@@ -427,6 +427,7 @@ impl Client {
         if m.breadcrumbs.as_ref().is_some_and(|b| b.account_open) {
             return Ok(false);
         }
+        let inline = breadcrumbs::drawing_toolbar_slot(m).is_some();
         let Some(view) = &mut m.drawing else {
             return Ok(false);
         };
@@ -436,6 +437,7 @@ impl Client {
             code,
             m.viewport,
             m.binding.as_ref().is_none_or(|b| b.editable),
+            inline,
         )?;
         for c in commands {
             m.doc.queue_drawing(c)?;

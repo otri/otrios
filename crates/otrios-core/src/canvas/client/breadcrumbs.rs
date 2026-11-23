@@ -207,6 +207,35 @@ pub(super) fn present_host_icons(root: &mut SceneNode, mount: &Mount) {
         edit_icons(root, mount.shell_appearance.palette().text);
     }
 }
+/// Free space in the first navigation row, measured with its actual labels.
+pub(super) fn drawing_toolbar_slot(mount: &Mount) -> Option<[f32; 2]> {
+    let trail = mount.breadcrumbs.as_ref()?;
+    if compact_extra(mount.viewport[0]) > 0. {
+        return None;
+    }
+    let measure = |value: &str| {
+        mount
+            .font
+            .as_ref()
+            .map_or(value.chars().count() as f32 * 20., |font| {
+                font.text_width(value, otrios_interfaces::theme::HEADER_FONT_SCALE as f32)
+            })
+    };
+    let mut end = 24.;
+    for (index, item) in trail.items.iter().enumerate() {
+        if index > 0 {
+            end += measure(">") + 24.;
+        }
+        end += measure(&item.label) + 20.;
+    }
+    let start = end + 16.;
+    let right = mount.viewport[0]
+        - 24.
+        - if trail.identity.is_some() { 60. } else { 108. }
+        - if trail.admin { 72. } else { 0. }
+        - 24.;
+    (right - start >= 6. * 48.).then_some([start, right])
+}
 pub(super) fn present(root: &mut SceneNode, mount: &Mount) {
     if matches!(
         mount.ui.presentation,

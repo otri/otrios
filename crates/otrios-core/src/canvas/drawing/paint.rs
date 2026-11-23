@@ -271,6 +271,7 @@ impl View {
         dark: bool,
         editable: bool,
         keyboard: &Keyboard,
+        header_slot: Option<[f32; 2]>,
     ) -> Vec<SceneNode> {
         let [w, h] = extent;
         let p = palette(dark);
@@ -348,9 +349,17 @@ impl View {
             nodes.push(field);
             return nodes;
         }
-        // One row on phones, the same tools beside properties on larger screens.
-        let y = if compact { 112. } else { 80. };
-        let width = ((w - 32.) / 6.).clamp(48., 76.);
+        let (x, y, width) = if let Some([start, end]) = header_slot {
+            (start, 30., ((end - start) / 6.).min(76.))
+        } else {
+            (
+                16.,
+                if compact { 112. } else { 80. },
+                ((w - 32.) / 6.).clamp(48., 76.),
+            )
+        };
+        let helper_y = if header_slot.is_some() { 100. } else { y + 54. };
+        let actions_y = if header_slot.is_some() { 132. } else { y + 86. };
         for (i, (caption, label, tool)) in [
             ("Hand", "Move canvas (H)", Tool::Hand),
             ("Select", "Selection (V)", Tool::Select),
@@ -363,7 +372,7 @@ impl View {
         {
             let mut control = button(
                 i as u16,
-                [16. + i as f32 * width, y, width, 48.],
+                [x + i as f32 * width, y, width, 48.],
                 label,
                 caption,
                 self.editor.tool == tool,
@@ -438,7 +447,7 @@ impl View {
         }
         nodes.push(button(
             5,
-            [16. + 5. * width, y, width, 48.],
+            [x + 5. * width, y, width, 48.],
             "Tool properties",
             "Style",
             self.editor.properties,
@@ -453,7 +462,12 @@ impl View {
             Tool::Text => "Tap canvas to add text. Select text to edit or copy.",
             Tool::Erase => "Sweep to flag. Release erases. Esc / second touch cancels.",
         };
-        nodes.push(label(BASE + 10000, [20., y + 54., w - 40., 24.], helper, p));
+        nodes.push(label(
+            BASE + 10000,
+            [20., helper_y, w - 40., 24.],
+            helper,
+            p,
+        ));
         let bottom = if keyboard.visible && self.editor.draft.is_some() {
             h - 296.
         } else {
@@ -498,13 +512,13 @@ impl View {
         if !self.editor.message.is_empty() {
             nodes.push(label(
                 BASE + 10001,
-                [20., (bottom - 30.).max(y + 80.), w - 40., 28.],
+                [20., (bottom - 30.).max(helper_y + 26.), w - 40., 28.],
                 &self.editor.message.chars().take(96).collect::<String>(),
                 p,
             ));
         }
         if self.editor.tool == Tool::Select || self.editor.draft.is_some() {
-            let ay = y + 86.;
+            let ay = actions_y;
             let aw = ((w - 32.) / 5.).min(110.);
             for (i, (code, label, caption)) in [
                 (1000, "Copy text to clipboard", "Copy"),
@@ -529,7 +543,7 @@ impl View {
         }
         if self.editor.zoom_menu {
             let height = 5. * 48. + 16.;
-            let top = (bottom - height - 8.).max(y + 80.);
+            let top = (bottom - height - 8.).max(helper_y + 26.);
             let mut panel = canvas(
                 BASE + 11000,
                 Rect::new(16., top, (w - 32.).min(310.), height),
@@ -559,7 +573,7 @@ impl View {
             nodes.push(panel);
         }
         if self.editor.properties {
-            let top = y + 86.;
+            let top = actions_y;
             let height = (h - top - 76.).max(48.).min(390.);
             let pw = (w - 32.).min(340.);
             let mut panel = node(
@@ -851,7 +865,7 @@ impl View {
             nodes.push(panel);
         }
         if self.editor.help {
-            let top = y + 80.;
+            let top = helper_y + 26.;
             let ph = (h - top - 72.).max(48.).min(420.);
             let pw = (w - 32.).min(510.);
             let mut panel = node(
