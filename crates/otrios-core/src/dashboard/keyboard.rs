@@ -342,6 +342,11 @@ impl TextBuffer {
     pub fn text(&self) -> &str {
         &self.text
     }
+    /// Current selection; callers decide whether an empty selection means all.
+    pub fn selected_text(&self) -> Option<&str> {
+        (self.anchor != self.cursor)
+            .then(|| &self.text[self.anchor.min(self.cursor)..self.anchor.max(self.cursor)])
+    }
     pub fn cursor(&self) -> usize {
         self.cursor
     }
@@ -353,6 +358,7 @@ impl TextBuffer {
             anchor: self.text[..self.anchor].encode_utf16().count() as u32,
             focused,
             multiline: self.multiline,
+            enter_submits: true,
             secret: false,
             max_bytes: self.max_bytes,
             bounds: [0.; 4],

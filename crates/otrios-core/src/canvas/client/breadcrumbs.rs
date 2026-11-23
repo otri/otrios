@@ -443,12 +443,30 @@ pub(super) fn present(root: &mut SceneNode, mount: &Mount) {
         && let Some(chat_header) = find_mut(root, 7_000_000)
     {
         chat_header.children.retain(|child| {
-            child
+            matches!(
+                child.responder,
+                Some(TouchResponder::Activate(Action::Clipboard(_)))
+            ) || child
                 .semantics
                 .as_ref()
                 .is_some_and(|s| matches!(s.label.as_str(), "Participants" | "Chat identity"))
         });
         chat_header.children.insert(0, header);
+        return;
+    }
+    // The drawing background is a retained world surface. Its header belongs
+    // after that surface so it remains visible and interactive in the overlay.
+    if mount.drawing.is_some() {
+        let mut backdrop = crate::dashboard::components::background(
+            BASE + 103,
+            mount.viewport[0],
+            header_height + 24.,
+            palette.background,
+            0.,
+        );
+        backdrop.responder = Some(TouchResponder::Consume);
+        root.children.push(backdrop);
+        root.children.push(header);
         return;
     }
     if !trail.host

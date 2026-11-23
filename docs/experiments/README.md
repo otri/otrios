@@ -7,6 +7,10 @@ revision, workload and conditions recorded in each report.
 
 ## Current qualification records
 
+- [Draw and common text clipboard — 2026-11-24](draw-text-clipboard-2026-11-24.md):
+  local core/browser acceptance and Web/ARM builds; public deployment and physical
+  acceptance pending access to the existing Studio authority.
+
 - [Designer phone opening — 2026-11-22](designer-phone-opening-2026-11-22.md):
   qualify the incoming desktop workspace independently of phone Home sizing,
   preserving aspect and existing admission/resource limits.

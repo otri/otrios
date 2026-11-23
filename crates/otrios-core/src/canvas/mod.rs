@@ -3,6 +3,7 @@
 mod behavior;
 pub mod chat;
 mod client;
+pub mod clipboard;
 pub mod component_behavior;
 mod device_apps;
 pub mod document;

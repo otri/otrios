@@ -833,7 +833,7 @@ impl Client {
         } else {
             0.
         };
-        let header_bottom = (if self.managed { 176. } else { 96. } + compact_extra) * header_ratio;
+        let header_bottom = (if self.managed { 232. } else { 152. } + compact_extra) * header_ratio;
         let room_width = ((header_w - 60.) / 2.).min(196.);
         let page_w = w - 48. - side;
         let mut p = Paint {
@@ -948,6 +948,18 @@ impl Client {
             },
             false,
         );
+        p.nodes
+            .extend(crate::canvas::drawing::paint::clipboard_buttons(
+                24.,
+                if self.managed {
+                    176. + compact_extra
+                } else {
+                    96.
+                },
+                header_w - 48.,
+                true,
+                !self.read_only,
+            ));
         let mut header = node(
             7_000_000,
             Rect::new(0., 0., w, header_bottom),

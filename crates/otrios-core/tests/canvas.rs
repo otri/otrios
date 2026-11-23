@@ -6098,22 +6098,16 @@ fn shared_touch_tracing_syncs_across_aspects_and_keeps_camera_local() {
     );
     let retained_snapshot = doc.clone();
     let retained_drawing = doc.drawing().unwrap();
-    let clear = a
-        .control_ids()
-        .unwrap()
-        .into_iter()
-        .find(|id| a.control_label(*id).unwrap() == "Clear")
-        .unwrap();
-    a.activate(a.epoch(), clear).unwrap();
+    a.drawing_action(a.epoch(), 17).unwrap();
     pump(&mut a, &mut doc, &mut sa);
     pump(&mut b, &mut doc, &mut sb);
     assert_eq!(b.resource_usage().ink.unwrap().points, 0);
-    assert!(doc.drawing().unwrap().strokes.is_empty());
+    assert!(doc.drawing().unwrap().strokes.iter().all(|s| s.deleted));
     assert_eq!(
         retained_snapshot.drawing().unwrap().strokes[0].points,
         retained_drawing.strokes[0].points
     );
-    assert!(doc.drawing().unwrap().strokes.is_empty());
+    assert!(doc.drawing().unwrap().strokes.iter().all(|s| s.deleted));
     assert!(
         b.drawing_frame().unwrap().unwrap().draws.is_empty(),
         "Clear retires drawing resources"
@@ -6128,4 +6122,123 @@ fn shared_touch_tracing_syncs_across_aspects_and_keeps_camera_local() {
                 .all(|c| c.origin[0] >= 0. && c.origin[1] >= 0.)
         );
     }
+}
+
+#[test]
+fn common_text_clipboard_crosses_relay_and_draw_without_copying_app_identity() {
+    #[path = "../../../apps/touch-trace/app.rs"]
+    mod trace;
+    use otrios_interfaces::keyboard::Edit;
+    let font = std::sync::Arc::new(
+        otrios_core::dashboard::font::Font::from_zstd(
+            include_bytes!("../../../web/shared/fonts/Roboto-Regular.otq.zst"),
+            otrios_core::dashboard::font_reference::RESOURCE_SHA256,
+        )
+        .unwrap(),
+    );
+    let mut c = Client::default();
+    c.set_font(font);
+    c.set_software_keyboard(false);
+    activate(&mut c, brass_relay::ui(&[]), "relay-clipboard", vec![]);
+    let mut relay_doc =
+        Document::new(brass_relay::ui(&[]).state_schema, "relay-clipboard").unwrap();
+    let mut relay_session = Session::default();
+    pump(&mut c, &mut relay_doc, &mut relay_session);
+    let composer = c.text_inputs().unwrap()[0].id;
+    c.activate(c.epoch(), composer).unwrap();
+    assert!(
+        c.hardware_edit(&Edit::Commit("Relay → Draw 🖊\nSecond line".into()))
+            .unwrap()
+    );
+    assert!(c.copy_text().unwrap());
+    let old_epoch = c.epoch();
+    let copied = c.clipboard_text().unwrap();
+    assert_eq!(copied, "Relay → Draw 🖊\nSecond line");
+    let ui = trace::ui(&[]);
+    let mut doc = Document::new(ui.state_schema.clone(), "draw-clipboard").unwrap();
+    doc.configure_drawing(&ui).unwrap();
+    activate_snapshot(
+        &mut c,
+        ui,
+        "draw-clipboard",
+        vec![],
+        false,
+        doc.save().unwrap(),
+    );
+    let mut session = Session::default();
+    pump(&mut c, &mut doc, &mut session);
+    assert_eq!(
+        c.clipboard_text(),
+        Some(copied.clone()),
+        "app navigation keeps the common owner"
+    );
+    assert!(!c.write_clipboard_text(old_epoch, "stale", false).unwrap());
+    assert!(c.paste_text(c.epoch(), None).unwrap());
+    pump(&mut c, &mut doc, &mut session);
+    assert_eq!(
+        doc.drawing()
+            .unwrap()
+            .strokes
+            .iter()
+            .filter(|s| !s.deleted)
+            .count(),
+        1
+    );
+    assert_eq!(
+        doc.drawing().unwrap().strokes[0]
+            .text
+            .as_ref()
+            .unwrap()
+            .value,
+        copied
+    );
+    c.drawing_action(c.epoch(), 21).unwrap();
+    assert!(c.editing());
+    let input = c
+        .text_inputs()
+        .unwrap()
+        .into_iter()
+        .find(|i| i.focused)
+        .unwrap();
+    c.activate(c.epoch(), input.id).unwrap();
+    assert!(
+        c.edit_text_input(c.epoch(), input.id, &Edit::SelectAll)
+            .unwrap()
+    );
+    assert!(
+        c.edit_text_input(
+            c.epoch(),
+            input.id,
+            &Edit::Commit("Draw → Relay 日本語".into())
+        )
+        .unwrap()
+    );
+    assert!(c.copy_text().unwrap());
+    c.drawing_action(c.epoch(), 80).unwrap();
+    pump(&mut c, &mut doc, &mut session);
+    assert_eq!(
+        doc.drawing().unwrap().strokes[0]
+            .text
+            .as_ref()
+            .unwrap()
+            .value,
+        "Draw → Relay 日本語"
+    );
+    for size in [[320., 300.], [400., 800.], [1280., 800.]] {
+        c.set_viewport(size).unwrap();
+        c.scene().unwrap();
+    }
+    activate(&mut c, brass_relay::ui(&[]), "relay-clipboard", vec![]);
+    assert!(c.paste_text(c.epoch(), None).unwrap());
+    assert_eq!(c.text_inputs().unwrap()[0].value, "Draw → Relay 日本語");
+    let before = c.text_inputs().unwrap()[0].value.clone();
+    assert!(!c.paste_text(c.epoch(), Some(&"x".repeat(4097))).unwrap());
+    assert_eq!(c.text_inputs().unwrap()[0].value, before);
+    assert_eq!(
+        c.chat_info().unwrap().pending,
+        0,
+        "Paste never sends a chat message"
+    );
+    c.clear_private();
+    assert!(c.clipboard_text().is_none());
 }

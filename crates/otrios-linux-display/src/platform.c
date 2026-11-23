@@ -73,7 +73,7 @@ struct ot_display {
     uint64_t text_hits,text_misses,cache_generation;
     int profile_text,stable_text,alpha_atlas,alpha_enabled;uint64_t cached_upload_bytes;uint64_t profile_keys_ns,profile_upload_ns,profile_recent;
     GLuint world_program,grid_program,grid_vbo;
-    struct mesh world[256]; uint32_t world_slots[256];float world_origins[512],world_camera[6];size_t world_count;
+    struct mesh world[256]; uint32_t world_slots[256];float world_origins[512], world_styles[1536],world_camera[6];size_t world_count;
     GLuint model_program,model_vbo,model_textures[4],model_depth;
     uint32_t model_draws[16*4];size_t model_words;float model_clip_depth[2];
     GLuint scene_fbo,scene_texture,resolve_program,resolve_vbo,encode_texture;
@@ -232,10 +232,10 @@ int ot_world_upload(ot_display *d,uint32_t slot,const float *vertices,size_t flo
  if(!d->world[slot].vbo)glGenBuffers(1,&d->world[slot].vbo);
  glBindBuffer(GL_ARRAY_BUFFER,d->world[slot].vbo);glBufferData(GL_ARRAY_BUFFER,floats*sizeof(float),vertices,GL_STATIC_DRAW);d->world[slot].count=(GLsizei)(floats/6);return gl_ok(d,"Upload immutable world chunk");
 }
-int ot_world_frame(ot_display *d,const uint32_t *slots,const float *origins,size_t count,const float *camera) {
+int ot_world_frame(ot_display *d,const uint32_t *slots,const float *origins,const float *styles,size_t count,const float *camera) {
  if(count>256)return fail(d,"World draw count");
  for(size_t i=0;i<count;i++)if(slots[i]>=256)return fail(d,"World draw slot");
- if(count){memcpy(d->world_slots,slots,count*sizeof(uint32_t));memcpy(d->world_origins,origins,count*2*sizeof(float));}memcpy(d->world_camera,camera,6*sizeof(float));d->world_count=count;return 1;
+ if(count){memcpy(d->world_slots,slots,count*sizeof(uint32_t));memcpy(d->world_origins,origins,count*2*sizeof(float));memcpy(d->world_styles,styles,count*6*sizeof(float));}memcpy(d->world_camera,camera,6*sizeof(float));d->world_count=count;return 1;
 }
 static int draw_world(ot_display *d,const float *projection) {
  if(!d->world_program){d->world_program=world_program(d,ot_world_vs,ot_world_fs,0);d->grid_program=world_program(d,ot_grid_vs,ot_grid_fs,1);if(!d->world_program||!d->grid_program)return -1;glGenBuffers(1,&d->grid_vbo);
@@ -252,7 +252,7 @@ static int draw_world(ot_display *d,const float *projection) {
  for(int i=0;i<2;i++){glUniform1f(axis,(float)i);glDrawArrays(GL_TRIANGLES,0,6*(GLsizei)fminf(206,ceilf(c[i+1]/c[3])+1));}
  glUseProgram(d->world_program);glUniformMatrix3fv(glGetUniformLocation(d->world_program,"projection"),1,GL_FALSE,projection);glUniform1f(glGetUniformLocation(d->world_program,"scale"),c[0]);glUniform4f(glGetUniformLocation(d->world_program,"tint"),94.f/255,218.f/255,231.f/255,1);
  GLint origin=glGetUniformLocation(d->world_program,"origin");glEnableVertexAttribArray(1);
- for(size_t i=0;i<d->world_count;i++){struct mesh *m=&d->world[d->world_slots[i]];glUniform2fv(origin,1,d->world_origins+i*2);glBindBuffer(GL_ARRAY_BUFFER,m->vbo);glVertexAttribPointer(0,4,GL_FLOAT,GL_FALSE,6*sizeof(float),0);glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,6*sizeof(float),(void*)(4*sizeof(float)));glDrawArrays(GL_TRIANGLES,0,m->count);}
+ for(size_t i=0;i<d->world_count;i++){struct mesh *m=&d->world[d->world_slots[i]];glUniform2fv(origin,1,d->world_origins+i*2);float *style=d->world_styles+i*6;glUniform1f(glGetUniformLocation(d->world_program,"strokeWidth"),style[0]);glUniform1f(glGetUniformLocation(d->world_program,"pressure"),style[1]);glUniform4fv(glGetUniformLocation(d->world_program,"tint"),1,style+2);glBindBuffer(GL_ARRAY_BUFFER,m->vbo);glVertexAttribPointer(0,4,GL_FLOAT,GL_FALSE,6*sizeof(float),0);glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,6*sizeof(float),(void*)(4*sizeof(float)));glDrawArrays(GL_TRIANGLES,0,m->count);}
  return gl_ok(d,"Draw retained world and grid");
 }
 int ot_model_texture(ot_display *d,uint32_t slot,uint32_t width,uint32_t height,int repeat_s,int repeat_t,const uint8_t *rgba,size_t bytes) {

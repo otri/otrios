@@ -25,6 +25,8 @@ struct Root {
 struct Receipt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     apply: Option<otrios_interfaces::oib::authoring::ApplyReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    drawing: Option<otrios_interfaces::drawing::EditResult>,
     writer: Vec<u8>,
     sequence: u64,
     digest: Vec<u8>,
@@ -625,6 +627,7 @@ impl Document {
             .ok_or("Writer receipt capacity exhausted")?;
         let receipt = Receipt {
             apply: None,
+            drawing: None,
             writer: hash(writer),
             sequence: 0,
             digest: vec![0; 32],
@@ -2150,6 +2153,7 @@ mod tests {
             let token = (slot as u128).to_le_bytes();
             let receipt = Receipt {
                 apply: None,
+                drawing: None,
                 writer: hash(&token),
                 sequence: 1,
                 digest: vec![0; 32],

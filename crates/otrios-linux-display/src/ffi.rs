@@ -61,6 +61,7 @@ unsafe extern "C" {
         d: *mut c_void,
         slots: *const u32,
         origins: *const f32,
+        styles: *const f32,
         count: usize,
         camera: *const f32,
     ) -> c_int;
@@ -494,8 +495,32 @@ impl Display {
         origins: &[f32],
         camera: [f32; 6],
     ) -> Result<(), String> {
+        if slots.len() > 256 {
+            return Err("World draw count".into());
+        }
+        let styles = (0..slots.len())
+            .flat_map(|_| [3., 0., 94. / 255., 218. / 255., 231. / 255., 1.])
+            .collect::<Vec<_>>();
+        self.world_frame_styled(slots, origins, &styles, camera)
+    }
+    pub fn world_frame_styled(
+        &mut self,
+        slots: &[u32],
+        origins: &[f32],
+        styles: &[f32],
+        camera: [f32; 6],
+    ) -> Result<(), String> {
         if slots.len() > 256
             || origins.len() != slots.len() * 2
+            || styles.len() != slots.len() * 6
+            || styles.chunks_exact(6).any(|v| {
+                !v[0].is_finite()
+                    || !(0.25..=16.).contains(&v[0])
+                    || ![0., 1.].contains(&v[1])
+                    || v[2..]
+                        .iter()
+                        .any(|n| !n.is_finite() || !(0. ..=1.).contains(n))
+            })
             || slots.iter().any(|n| *n >= 256)
             || origins
                 .iter()
@@ -514,6 +539,7 @@ impl Display {
                 self.owner.as_ptr(),
                 slots.as_ptr(),
                 origins.as_ptr(),
+                styles.as_ptr(),
                 slots.len(),
                 camera.as_ptr(),
             )

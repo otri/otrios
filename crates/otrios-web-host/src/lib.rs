@@ -210,6 +210,43 @@ impl CanvasApp {
     pub fn keyboard_visible(&self) -> bool {
         self.inner.keyboard_visible()
     }
+    pub fn drawing_action(&mut self, epoch: u32, code: u16) -> Result<bool, String> {
+        self.inner.drawing_action(epoch, code)
+    }
+    pub fn copy_text(&mut self) -> Result<bool, String> {
+        self.inner.copy_text()
+    }
+    pub fn paste_text(&mut self, epoch: u32, text: Option<String>) -> Result<bool, String> {
+        self.inner.paste_text(epoch, text.as_deref())
+    }
+    pub fn import_text_input_clipboard(
+        &mut self,
+        epoch: u32,
+        id: u32,
+        text: &str,
+    ) -> Result<bool, String> {
+        self.inner.import_text_input_clipboard(epoch, id, text)
+    }
+    pub fn write_clipboard_text(
+        &mut self,
+        epoch: u32,
+        text: &str,
+        export: bool,
+    ) -> Result<bool, String> {
+        self.inner.write_clipboard_text(epoch, text, export)
+    }
+    pub fn take_clipboard_write(&mut self) -> Result<String, String> {
+        serde_json::to_string(&self.inner.take_clipboard_write()).map_err(|e| e.to_string())
+    }
+    pub fn clipboard_host_result(&mut self, generation: u64, ok: bool) -> bool {
+        self.inner.clipboard_host_result(generation, ok)
+    }
+    pub fn scroll_drawing_panel(&mut self, epoch: u32, delta: f32) -> Result<bool, String> {
+        self.inner.scroll_drawing_panel(epoch, delta)
+    }
+    pub fn drawing_sample(&mut self, pressure: f32, pen: bool) {
+        self.inner.drawing_sample(pressure, pen);
+    }
     pub fn editing(&self) -> bool {
         self.inner.editing()
     }
@@ -250,6 +287,15 @@ impl CanvasApp {
     }
     pub fn text_input_key(&mut self, epoch: u32, id: u32, key: &str) -> Result<bool, String> {
         use otrios_interfaces::keyboard::Edit;
+        if key == "Submit"
+            && self
+                .inner
+                .text_inputs()?
+                .iter()
+                .any(|i| i.id == id && i.focused)
+        {
+            return self.inner.drawing_action(epoch, 80);
+        }
         let edit = match key {
             "Enter" => Edit::Enter,
             "Tab" => Edit::Tab { backward: false },
@@ -611,11 +657,18 @@ impl CanvasApp {
     }
     /// Metadata and resource IDs only. The worker transfers each RGBA image once
     /// per graphics generation; changing poses transfer only the vertex buffer.
-    pub fn drawing_frame(&self)->Result<String,String>{
-        serde_json::to_string(&self.frame()?.drawing).map_err(|e|e.to_string())
+    pub fn drawing_frame(&self) -> Result<String, String> {
+        serde_json::to_string(&self.frame()?.drawing).map_err(|e| e.to_string())
     }
-    pub fn drawing_vertices(&self,id:u64)->Result<Vec<f32>,String>{
-        Ok(self.frame()?.drawing.as_ref().and_then(|f|f.resources.iter().find(|r|r.version==id)).ok_or("Missing world chunk")?.vertices.clone())
+    pub fn drawing_vertices(&self, id: u64) -> Result<Vec<f32>, String> {
+        Ok(self
+            .frame()?
+            .drawing
+            .as_ref()
+            .and_then(|f| f.resources.iter().find(|r| r.version == id))
+            .ok_or("Missing world chunk")?
+            .vertices
+            .clone())
     }
     pub fn model_frame(&self) -> Result<String, String> {
         let Some(model) = &self.frame()?.model_effects else {

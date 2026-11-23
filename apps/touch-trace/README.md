@@ -1,32 +1,43 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Draw
 
-A full-screen shared drawing in the top-level **Public** space at `/draw`. The square
-grid covers the viewport, and strokes share world coordinates across Frame,
-iPhone and desktop browsers. The initial reference view is 1280×800. Camera
-position and uniform zoom stay local, so another user's view never moves yours.
-**Fit Drawing** fits retained stroke bounds, or restores the empty reference view.
-**Clear** clears the shared drawing; **Exit** returns to Home.
+Draw is a shared world-space editor at `/draw`, retaining its stable `touch-trace`
+app/data identity. The initial reference view is 1280×800; each participant keeps
+an independent camera, selection, tool defaults, draft and Undo/Redo history.
+The shared breadcrumb returns to Home.
 
-One finger draws; two fingers pan and pinch. Mouse left drag draws; right/middle
-or Space drag pans. Wheel behavior follows the authenticated profile's Developer
-Mode **Scroll: Pan / Zoom** switch. Pinch/Ctrl-wheel zooms at the pointer in either
-mode. Safari trackpad gesture events are supported without doubling touch input.
-The switch is hidden with Developer Mode off; no persistent input-mode selector
-is added to the app toolbar.
+The header offers Hand, Selection, Pen, Text and Erase, plus Style. Selection
+supports click, box selection and moving objects. Pen provides five colors,
+three widths, pressure/velocity variation and opacity. Text provides those
+colors, S/M/L/XL size, alignment and opacity. Menus expose zoom in/out, fit,
+selection fit and reset; Help and Undo/Redo sit along the bottom. Clear is in
+Help and is undoable. Erase previews flagged objects at half opacity; release
+commits, Escape or another touch cancels.
 
-The signed app uses generic `InkOptions.drawing`, `Ink`, `ClearInk` and `InkView`
-contracts. Strokes are durable Space-owned app data inside the existing Merkle
-root, journal and checkpoint, with normal Edit permissions. The optional drawing
-branch does not change the app's existing empty scalar schema or dataset identity.
-Each segment has its own identity and leaf; concurrent writers merge. Clear fences
-late packets from the old drawing. Retention is bounded to 64 segments of up to
-192 points, with connected endpoints on long strokes. The oldest segments are
-evicted at capacity. Portable drawing export is explicitly unsupported for now.
+One finger uses the selected tool; two fingers pan and pinch. Mouse right/middle
+or Space drag temporarily pans. Wheel behavior follows the authenticated profile's
+Developer Mode Scroll: Pan / Zoom switch. Browser pen pressure is used when
+available; other inputs use smoothed velocity. Physical iPad and Frame acceptance
+for this editor is pending.
 
-This does not change device calibration. Legacy local retained ink and the
-Components pad's five-second shared ghost trails remain independent modes.
-See [RFC 0039](../../docs/rfcs/0039-shared-drawing.md).
+Copy/Paste currently carries **plain text** between Draw and Brass Relay in the
+same running client. Paste OTriOS uses that session's internal clipboard; browser
+native Paste imports device text. Relay paste edits its composer without sending.
+Images, vector clipboard and cross-device synchronization are deferred.
 
-The stable `touch-trace` app/data identity is retained when renaming and moving
-the launcher entry, so existing shared strokes remain attached.
+Editor objects are durable Space-owned data in the existing Merkle tree with
+normal Edit permissions. Per-property edits publish atomically with their inverse
+receipt. Undo overwrites only the user's affected properties and captures the
+current values for Redo, including intervening peer edits. History is local and
+bounded; navigation/reload does not persist it. Camera and clipboard are not
+shared app data.
+
+Limits are 64 live objects, 12,288 total points, 256 GPU chunks, 4 KiB per text
+object and 32 text line fragments across the drawing. Capacity rejects new edits
+rather than evicting live editor objects. Text is initially an annotation layer
+above ink. See [RFC 0040](../../docs/rfcs/0040-draw-editor.md) for the active
+implementation profile and follow-ups, and [RFC 0041](../../docs/rfcs/0041-common-clipboard.md)
+for clipboard ownership and lifetime. Deployment/live acceptance are pending.
+
+Calibration, legacy local ink and the Components pad's shared ghost trails remain
+independent modes.

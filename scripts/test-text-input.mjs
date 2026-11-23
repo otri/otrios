@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {TextInputs,selection} from '../web/shared/text-input.mjs';
+import {TextInputs,TextClipboardWrites,selection} from '../web/shared/text-input.mjs';
 class Field extends EventTarget {
   constructor(){super();this.value='';this.style={};this.dataset={};this.selectionStart=this.selectionEnd=0;this.selectionDirection='none';}
   setAttribute(name,value){(this.attributes??={})[name]=value;}
@@ -203,4 +203,30 @@ test('shared focus revision alone moves between editors and proxies without synt
   const proxy=new Field();
   assert.equal(bridge.mirrorFocus({...frame,inputRevision:bridge.revision,focus:{id:99,visible:false,modal:false,revision:101}},proxy),true);
   assert.equal(document.activeElement,proxy);assert.equal(next.dataset.focusVisible,'false');assert.deepEqual(types(sent),[]);
+});
+
+test('multiline drawing editor keeps Enter as text and submits explicitly',()=>{
+  const {field,sent}=fixture({enter_submits:false});
+  const ordinary=key(field,'Enter');assert.equal(ordinary.prevented,false);assert(!sent.some(m=>m.type==='text-enter'));
+  const submit=key(field,'Enter',{ctrlKey:true});assert.equal(submit.prevented,true);assert.equal(sent.at(-1).type,'text-submit');
+});
+test('native text copy and paste feed the common owner without duplicating edits',()=>{
+  const {field,sent}=fixture();field.setSelectionRange(1,4);field.dispatchEvent(new Event('copy'));
+  assert.equal(sent.at(-1).type,'clipboard-write-text');assert.equal(sent.at(-1).text,'ell');assert.equal(sent.at(-1).export,false);
+  const event=Object.assign(new Event('paste',{cancelable:true}),{clipboardData:{getData:()=> '日本語'}});field.dispatchEvent(event);
+  assert.equal(event.defaultPrevented,false);assert.equal(sent.at(-1).text,'日本語');assert(!sent.some(m=>m.type==='clipboard-paste'));
+});
+
+test('stalled device clipboard retains only the newest pending copy and teardown drops it',async()=>{
+  const writes=[],results=[];let release;
+  const bridge=new TextClipboardWrites(text=>{writes.push(text);return new Promise(r=>{release=r;});},r=>results.push(r));
+  bridge.submit({generation:'1',text:'first'});
+  for(let i=2;i<=100;i++)bridge.submit({generation:String(i),text:String(i)});
+  assert.deepEqual(writes,['first']);assert.equal(bridge.pending.generation,'100');
+  release();await Promise.resolve();await Promise.resolve();assert.deepEqual(writes,['first','100']);
+  bridge.submit({generation:'101',text:'retired'});bridge.clear();release();await Promise.resolve();await Promise.resolve();
+  assert.deepEqual(writes,['first','100']);assert.equal(bridge.running,false);assert.equal(results.length,2);
+  const denied=[];const failed=new TextClipboardWrites(()=>Promise.reject(Error('denied')),r=>denied.push(r));
+  failed.submit({generation:'102',text:'internal only'});await Promise.resolve();await Promise.resolve();
+  assert.deepEqual(denied,[{type:'clipboard-host-result',generation:'102',ok:false}]);
 });

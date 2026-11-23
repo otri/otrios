@@ -1226,6 +1226,11 @@ impl Client {
         if epoch != self.epoch() {
             return Ok(false);
         }
+        if id == super::super::super::drawing::paint::TEXT_ID
+            && self.active.as_ref().is_some_and(|m| m.drawing.is_some())
+        {
+            return self.drawing_action(epoch, 81);
+        }
         let address = self
             .active
             .as_ref()

@@ -594,6 +594,31 @@ impl Client {
     pub fn confirmed(&self) -> bool {
         self.pending.is_empty() && self.sharing.operations.is_empty()
     }
+    pub(crate) fn clipboard_notice(&mut self, text: &str) {
+        self.say(text);
+    }
+    pub(crate) fn clipboard_text(&self) -> Option<String> {
+        if self.panel != Panel::None {
+            return None;
+        }
+        if !self.compose.text().is_empty() {
+            Some(
+                self.compose
+                    .selected_text()
+                    .unwrap_or(self.compose.text())
+                    .into(),
+            )
+        } else {
+            self.messages.back().map(|m| m.text.clone())
+        }
+    }
+    pub(crate) fn clipboard_focus_composer(&mut self) -> Result<()> {
+        if self.panel != Panel::None || self.read_only {
+            return Err("Message composer is unavailable".into());
+        }
+        self.action(1)?;
+        Ok(())
+    }
     pub fn editing(&self) -> bool {
         self.focus.is_some()
     }

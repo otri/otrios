@@ -22,6 +22,15 @@ impl Client {
             scopes.push(panel.node());
             container = Some(panel.node());
         }
+        if let Some(view) = &m.drawing {
+            if view.editor.help
+                || view.editor.zoom_menu
+                || (view.editor.properties && m.viewport[0] < 700.)
+            {
+                scopes.push(super::super::drawing::paint::BASE + 14999);
+                container = Some(super::super::drawing::paint::BASE + 14999);
+            }
+        }
         if m.chat.as_ref().is_some_and(|chat| chat.info().modal) {
             scopes.push(super::super::chat::MODAL_BARRIER);
             // Chat clears background semantics after composing the breadcrumb.
@@ -56,7 +65,7 @@ impl Client {
             .filter_map(|owner| {
                 let m = self.active.as_ref()?;
                 let key = match owner.node.responder {
-                    Some(TouchResponder::Activate(Action::KeyboardKey(key))) => key != u16::MAX,
+                    Some(TouchResponder::Activate(Action::KeyboardKey(key))) => key < 1000,
                     Some(TouchResponder::Activate(Action::AppEvent(control))) => m
                         .handler(control)
                         .is_some_and(|h| matches!(h.operation, Operation::Key(_))),
@@ -106,7 +115,7 @@ impl Client {
                 .as_ref()
                 .is_some_and(|d| d.keyboard_key(id).is_some())
                 || path.last().is_some_and(|n| match n.node.responder {
-                    Some(TouchResponder::Activate(Action::KeyboardKey(key))) => key != u16::MAX,
+                    Some(TouchResponder::Activate(Action::KeyboardKey(key))) => key < 1000,
                     Some(TouchResponder::Activate(Action::AppEvent(c))) => m
                         .handler(c)
                         .is_some_and(|h| matches!(h.operation, Operation::Key(_))),

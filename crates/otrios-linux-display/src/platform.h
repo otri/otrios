@@ -17,7 +17,7 @@ void ot_get_info(ot_display *d,ot_info *info);
  * these synchronous calls. C validates dimensions, ranges and owned allocations. */
 /* Retained world buffers: bounded synchronous inputs, no borrowed pointers retained. */
 int ot_world_upload(ot_display *d,uint32_t slot,const float *vertices,size_t floats);
-int ot_world_frame(ot_display *d,const uint32_t *slots,const float *origins,size_t count,const float *camera);
+int ot_world_frame(ot_display *d,const uint32_t *slots,const float *origins,const float *styles,size_t count,const float *camera);
 int ot_upload(ot_display *d,uint32_t slot,const float *vertices,size_t floats);
 /* Static model overlay: 12 floats per vertex, four words per draw
  * (first,count,texture slot,double sided). Texture pixels are copied to GL. */

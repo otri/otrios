@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "authority": "http://127.0.0.1:18994",
+  "text_round_trip": true,
+  "relay_messages_sent": 0,
+  "pen": true,
+  "undo_redo": true,
+  "erase_cancel": true,
+  "erase_commit": true,
+  "zoom_reset": true,
+  "phone_properties": true,
+  "runtime_exceptions": 0
+}

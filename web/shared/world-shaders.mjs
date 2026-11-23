@@ -6,13 +6,15 @@ attribute vec2 corner;
 uniform mat3 projection;
 uniform vec2 origin;
 uniform float scale;
+uniform float strokeWidth;
+uniform float pressure;
 varying mediump float edge;
 varying mediump float halfWidth;
 void main(){
  vec2 delta=segment.zw-segment.xy;
  vec2 normal=vec2(-delta.y,delta.x)/max(length(delta),0.0001);
- halfWidth=clamp(3.0*scale,1.0,16.0)*0.5;
- edge=corner.y*(halfWidth+1.0);
+ halfWidth=clamp(strokeWidth*scale*mix(1.0,abs(corner.y),pressure),0.125,4096.0)*0.5;
+ edge=sign(corner.y)*(halfWidth+1.0);
  vec2 p=origin+mix(segment.xy,segment.zw,corner.x)*scale+normal*edge;
  vec3 q=projection*vec3(p,1.0);gl_Position=vec4(q.xy,0.0,q.z);
 }`;

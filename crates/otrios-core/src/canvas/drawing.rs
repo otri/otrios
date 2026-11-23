@@ -2,11 +2,14 @@
 //! A shared world with a device-local camera. No camera state enters app data.
 use super::{Result, state};
 use otrios_interfaces::{
-    drawing::{COORDINATE_LIMIT, Command, MAX_POINTS, Options, Stroke},
+    drawing::{COORDINATE_LIMIT, Command, Options, Stroke},
     scene::{PointerPhase, Rect, SceneNode},
 };
 use std::collections::BTreeMap;
+pub mod editor;
+pub(crate) mod paint;
 pub mod render;
+mod tools;
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Usage {
     pub center: [f32; 2],
@@ -15,9 +18,11 @@ pub struct Usage {
     pub points: usize,
     pub gpu: render::Stats,
     pub participants: usize,
+    pub panel: bool,
 }
 #[derive(Clone)]
 pub struct View {
+    pub editor: editor::Editor,
     options: Options,
     center: [f32; 2],
     zoom: f32,
@@ -35,6 +40,7 @@ pub struct View {
 impl View {
     pub fn new(options: Options) -> Self {
         Self {
+            editor: Default::default(),
             center: options.reference.map(|n| f32::from(n) / 2.),
             options,
             zoom: 1.,
@@ -95,30 +101,45 @@ impl View {
     }
     pub fn fit(&mut self, board: &state::Drawing, extent: [f32; 2]) {
         self.active = None;
-        if board.strokes.is_empty() {
+        if !board.strokes.iter().any(|s| !s.deleted) {
             self.center = self.options.reference.map(|n| f32::from(n) / 2.);
             self.zoom = 1.;
             return;
         }
         let mut low = [f32::MAX; 2];
         let mut high = [f32::MIN; 2];
-        for p in board.strokes.iter().flat_map(|s| &s.points) {
+        for s in board.strokes.iter().filter(|s| !s.deleted) {
+            let bounds = self.editor.bounds(s);
             for i in 0..2 {
-                let n = p[i] as f32 / 4.;
-                low[i] = low[i].min(n);
-                high[i] = high[i].max(n);
+                low[i] = low[i].min(bounds[i]);
+                high[i] = high[i].max(bounds[i + 2]);
             }
         }
         self.center = std::array::from_fn(|i| (low[i] + high[i]) / 2.);
+        let top = if extent[0] < 700. { 192. } else { 160. }
+            + if self.editor.tool == editor::Tool::Select {
+                64.
+            } else {
+                0.
+            };
+        let available = (extent[1] - top - 72.).max(1.);
         let scale = ((extent[0] - 64.).max(1.) / (high[0] - low[0]).max(80.))
-            .min((extent[1] - 64.).max(1.) / (high[1] - low[1]).max(80.));
+            .min((available - 64.).max(1.) / (high[1] - low[1]).max(80.));
         self.zoom = 1.;
         self.zoom = (scale / self.scale(extent)).clamp(1. / 1024., 32.);
+        self.center[1] -= (top + available / 2. - extent[1] / 2.) / self.scale(extent);
     }
     pub fn cancel(&mut self) {
         self.contacts.clear();
         self.active = None;
         self.multi = false;
+        self.editor.gesture = None;
+        if let Some((opacity, _)) = self.editor.opacity_drag.take() {
+            self.editor.style.opacity = opacity;
+        }
+        self.editor.opacity_preview = None;
+        self.editor.panel.cancel();
+        self.editor.panel_start = None;
         self.external_pan = false;
     }
     fn pinch(&self) -> Option<([f32; 2], f32)> {
@@ -145,116 +166,36 @@ impl View {
         epoch: [u8; 16],
         editable: bool,
     ) -> Result<Vec<Command>> {
-        let before = self.pinch();
-        let mut commands = vec![];
-        if phase == PointerPhase::Down {
-            if self.contacts.len() >= 10 {
-                return Ok(commands);
-            }
-            self.contacts.insert(id, p);
-            if self.contacts.len() == 1 && !self.multi && editable {
-                self.active = Some((
-                    id,
-                    Stroke {
-                        epoch,
-                        id: state::writer_nonce()?,
-                        points: vec![self.point(p, extent)],
-                    },
-                ));
-            } else {
-                self.active = None;
-                self.multi = true;
-            }
-        } else if self.contacts.contains_key(&id) {
-            self.contacts.insert(id, p);
-        } else {
-            return Ok(commands);
-        }
-        if self.contacts.len() >= 2 {
-            // Contact transitions establish/end a gesture, never transform it.
-            // Cancel/up coordinates may be absent or stale on browser hosts.
-            if phase == PointerPhase::Move
-                && let (Some((old, old_distance)), Some((new, distance))) = (before, self.pinch())
-            {
-                let anchor = self.world(old, extent);
-                self.zoom = (self.zoom * (distance / old_distance)).clamp(1. / 1024., 32.);
-                let scale = self.scale(extent);
-                for i in 0..2 {
-                    self.center[i] =
-                        (anchor[i] - (new[i] - extent[i] / 2.) / scale).clamp(-65536., 65536.);
-                }
-            }
-        } else if !self.multi && phase != PointerPhase::Cancel {
-            let point = self.point(p, extent);
-            let slop = 12. / self.scale(extent);
-            if let Some((pointer, stroke)) = &mut self.active {
-                if *pointer == id && stroke.epoch == epoch {
-                    if phase == PointerPhase::Move
-                        && stroke.points.len() == 1
-                        && ((point[0] - stroke.points[0][0]) as f32)
-                            .hypot((point[1] - stroke.points[0][1]) as f32)
-                            < slop
-                    {
-                        return Ok(commands);
-                    }
-                    if stroke.points.last() != Some(&point) {
-                        if stroke.points.len() == MAX_POINTS {
-                            commands.push(Command::Put(stroke.clone()));
-                            *stroke = Stroke {
-                                epoch,
-                                id: state::writer_nonce()?,
-                                points: vec![*stroke.points.last().unwrap(), point],
-                            };
-                        } else {
-                            stroke.points.push(point);
-                        }
-                    }
-                    if phase != PointerPhase::Down {
-                        commands.push(Command::Put(stroke.clone()));
-                    }
-                }
-            }
-        }
-        if matches!(phase, PointerPhase::Up | PointerPhase::Cancel) {
-            self.contacts.remove(&id);
-            if self.active.as_ref().is_some_and(|(p, _)| *p == id) {
-                self.active = None;
-            }
-            if self.contacts.is_empty() {
-                self.multi = false;
-            }
-        }
-        Ok(commands)
+        self.tool_pointer(id, phase, p, extent, epoch, editable)
     }
     pub fn usage(&self, board: &state::Drawing) -> Usage {
         Usage {
             center: self.center,
             zoom: self.zoom,
-            segments: board.strokes.len(),
-            points: board.strokes.iter().map(|s| s.points.len()).sum(),
+            segments: board.strokes.iter().filter(|s| !s.deleted).count(),
+            points: board
+                .strokes
+                .iter()
+                .filter(|s| !s.deleted)
+                .map(|s| s.points.len())
+                .sum(),
             gpu: self.render.stats.clone(),
             participants: self.peers.len(),
+            panel: self.editor.properties || self.editor.help || self.editor.zoom_menu,
         }
     }
     pub fn frame(&mut self, board: &state::Drawing, extent: [f32; 2]) -> render::Frame {
         let scale = self.scale(extent);
-        let mut board = board.clone();
-        if let Some((_, active)) = &self.active
-            && active.epoch == board.epoch
-        {
-            if let Some(old) = board.strokes.iter_mut().find(|s| s.id == active.id) {
-                *old = active.clone();
-            } else {
-                if board.strokes.len() == otrios_interfaces::drawing::MAX_SEGMENTS {
-                    board.strokes.remove(0);
-                }
-                board.strokes.push(active.clone());
-            }
-        }
+        let board = self.preview_board(board);
         self.render
             .frame(&board, self.center, scale, extent, self.options.grid)
     }
-    pub fn nodes(&self, _board: &state::Drawing, extent: [f32; 2], base: u32) -> Vec<SceneNode> {
+    fn presence_nodes(
+        &self,
+        _board: &state::Drawing,
+        extent: [f32; 2],
+        base: u32,
+    ) -> Vec<SceneNode> {
         let Some(at) = self.camera_at else {
             return vec![];
         };
@@ -276,7 +217,18 @@ impl View {
             [185, 238, 143],
             [125, 172, 255],
         ];
-        for (id, (_, name, view)) in self.peers.iter().take(64) {
+        for (id, (_, name, view)) in self.peers.iter().take(
+            if _board.strokes.iter().any(|s| s.text.is_some())
+                || self.editor.draft.is_some()
+                || self.editor.properties
+                || self.editor.help
+                || self.editor.zoom_menu
+            {
+                16
+            } else {
+                64
+            },
+        ) {
             let low = self.screen(
                 [view.bounds[0] as f32 / 4., view.bounds[1] as f32 / 4.],
                 extent,
@@ -432,6 +384,15 @@ fn clip_segment(a: [f32; 2], b: [f32; 2], extent: [f32; 2]) -> Option<[[f32; 2];
     })
 }
 impl super::Client {
+    pub fn drawing_sample(&mut self, pressure: f32, pen: bool) {
+        if let Some((view, _)) = self.active_drawing_mut() {
+            view.editor.pressure = if pen && pressure.is_finite() && pressure > 0. {
+                Some(pressure.clamp(0., 1.))
+            } else {
+                None
+            };
+        }
+    }
     pub fn pan_drawing(&mut self, epoch: u32, dx: f32, dy: f32, active: bool) -> Result<bool> {
         if epoch != self.epoch() {
             return Ok(false);
@@ -460,6 +421,90 @@ impl super::Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn admitted_editor_text_and_presence_fit_the_scene_budget() {
+        use crate::dashboard::{
+            components::canvas, font::Font, font_reference, keyboard::Keyboard, scene::Scene,
+        };
+        let font = std::sync::Arc::new(
+            Font::from_zstd(
+                include_bytes!("../../../../web/shared/fonts/Roboto-Regular.otq.zst"),
+                font_reference::RESOURCE_SHA256,
+            )
+            .unwrap(),
+        );
+        let mut view = View::new(Options {
+            reference: [1280, 800],
+            grid: 80,
+        });
+        view.editor.font = Some(font);
+        let board = state::Drawing {
+            epoch: [0; 16],
+            strokes: (1..=32)
+                .map(|id| Stroke {
+                    id: [id; 16],
+                    points: vec![[2560, 1600]],
+                    text: Some(otrios_interfaces::drawing::Text {
+                        value: "x".into(),
+                        size: 96,
+                        align: 0,
+                    }),
+                    ..Stroke::default()
+                })
+                .collect(),
+        };
+        board.edited(&[]).unwrap();
+        let mut excess = board.clone();
+        excess.strokes[0].text.as_mut().unwrap().value = "x\nx".into();
+        assert!(
+            excess.edited(&[]).is_err(),
+            "scene admission rejects excess fragments atomically"
+        );
+        view.editor.sync(board.clone(), None);
+        view.editor.selected = board.strokes.iter().map(|s| s.id).collect();
+        view.editor.tool = editor::Tool::Select;
+        view.camera_at = Some(0);
+        view.presence_bucket = 0;
+        for id in 1..=64 {
+            view.peers.insert(
+                id,
+                (
+                    0,
+                    "Peer".into(),
+                    otrios_interfaces::ink::Viewport {
+                        bounds: [0, 0, 5120, 3200],
+                        active: false,
+                    },
+                ),
+            );
+        }
+        for extent in [[320., 300.], [400., 800.], [1280., 800.]] {
+            for zoom in [1. / 1024., 1., 32.] {
+                for panel in 0..4 {
+                    view.zoom = zoom;
+                    view.editor.properties = panel == 1;
+                    view.editor.help = panel == 2;
+                    view.editor.zoom_menu = panel == 3;
+                    let keyboard = Keyboard::default();
+                    let mut nodes = view.nodes(&board, extent, 4_000_000_000);
+                    nodes.extend(view.chrome(extent, false, true, &keyboard));
+                    Scene::new(canvas(0, Rect::new(0., 0., extent[0], extent[1]), nodes)).unwrap();
+                }
+            }
+        }
+        view.editor.start_text(Some([1; 16]), [2560, 1600]);
+        let mut keyboard = Keyboard::default();
+        keyboard.focus();
+        view.editor.help = false;
+        view.editor.zoom_menu = false;
+        view.editor.properties = false;
+        for extent in [[320., 300.], [400., 800.], [1280., 800.]] {
+            let mut nodes = view.nodes(&board, extent, 4_000_000_000);
+            nodes.extend(view.chrome(extent, false, true, &keyboard));
+            nodes.extend(paint::keyboard_nodes(extent, &keyboard, false));
+            Scene::new(canvas(0, Rect::new(0., 0., extent[0], extent[1]), nodes)).unwrap();
+        }
+    }
     #[test]
     fn viewport_presence_is_bounded_ephemeral_and_never_takes_input() {
         use otrios_interfaces::ink;
@@ -585,6 +630,7 @@ mod tests {
                 epoch: [0; 16],
                 id: [1; 16],
                 points: vec![[-262144, 0], [262144, 0], [0, 262144]],
+                ..Stroke::default()
             }],
         };
         let mut far = view.clone();

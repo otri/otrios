@@ -4,6 +4,10 @@
 Status: implemented; live acceptance recorded in
 [shared Touch Tracing](../experiments/shared-touch-tracing-2026-11-23.md).
 
+[RFC 0040](0040-draw-editor.md) proposes the next editor layer: selectable
+objects, pen/text properties, cancellable erase, undo/redo and vector/PNG
+clipboard. Those extensions are not implemented by this foundation RFC.
+
 Touch Tracing opts into a reusable drawing surface using `InkOptions.drawing`.
 There is no app-name switch. Legacy local retained ink and shared fading ink keep
 their contracts. The drawing is app data inside its Space-owned Merkle document;

@@ -27,8 +27,10 @@ export class TextInputs {
     input.setAttribute('aria-label',label);input.autocomplete=d.secret?'current-password':'off';input.spellcheck=!d.secret;
     input.maxLength=d.max_bytes;
     if(d.multiline)input.placeholder='Message...';
-    input.enterKeyHint=d.multiline?'send':'done';input.setAttribute('autocapitalize',d.secret?'none':'sentences');
+    input.enterKeyHint=d.multiline?(d.enter_submits===false?'enter':'send'):'done';input.setAttribute('autocapitalize',d.secret?'none':'sentences');
     input.addEventListener('focus',()=>{if(s.removed||this.syncingFocus)return;if(s.suspended){input.blur();return;}this.emit(s,'text-focus',{visible:this.focusVisible()});s.sent=null;});
+    input.addEventListener('copy',event=>{if(d.secret||s.removed||s.suspended)return;const text=input.value.slice(input.selectionStart,input.selectionEnd);if(text)this.send({type:'clipboard-write-text',epoch:s.epoch,id:s.id,text,export:false});});
+    input.addEventListener('paste',event=>{if(d.secret||s.removed||s.suspended)return;const text=event.clipboardData?.getData('text/plain');if(text)this.send({type:'clipboard-write-text',epoch:s.epoch,id:s.id,text,export:false});});
     input.addEventListener('input',e=>{if(!e.isComposing)this.commit(s);});
     input.addEventListener('scroll',()=>{if(!s.removed&&!s.suspended&&!s.composing&&document.activeElement===input)this.emit(s,'text-scroll',{scroll:input.scrollTop});});
     input.addEventListener('select',()=>{if(document.activeElement===input)this.commit(s);});
@@ -50,11 +52,12 @@ export class TextInputs {
         e.preventDefault();e.stopPropagation();this.commit(s);
         this.emit(s,'text-tab',{backward:!!e.shiftKey});return;
       }
-      s.allowLineBreak=e.key==='Enter'&&e.shiftKey;
-      if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();s.enterHandled=true;if(performance.now()-s.ended>50)enter();}
+      if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&d.enter_submits===false){e.preventDefault();this.commit(s);this.emit(s,'text-submit');return;}
+      s.allowLineBreak=e.key==='Enter'&&(e.shiftKey||d.enter_submits===false);
+      if(e.key==='Enter'&&!e.shiftKey&&d.enter_submits!==false){e.preventDefault();s.enterHandled=true;if(performance.now()-s.ended>50)enter();}
     });
     input.addEventListener('beforeinput',e=>{
-      if(['insertParagraph','insertLineBreak'].includes(e.inputType)&&!e.isComposing&&!s.composing&&!s.allowLineBreak){e.preventDefault();if(!s.enterHandled&&performance.now()-s.ended>50)enter();}
+      if(d.enter_submits!==false&&['insertParagraph','insertLineBreak'].includes(e.inputType)&&!e.isComposing&&!s.composing&&!s.allowLineBreak){e.preventDefault();if(!s.enterHandled&&performance.now()-s.ended>50)enter();}
     });
     input.addEventListener('keyup',()=>{s.allowLineBreak=false;s.enterHandled=false;});
     this.layer.append(input);return s;
@@ -111,5 +114,18 @@ export class TextInputs {
     try{if(target&&document.activeElement!==target)target.focus({preventScroll:true});}
     finally{this.syncingFocus=false;}
     this.focusedKey=key;this.focusProjection=projection;return true;
+  }
+}
+
+// Bound a stalled device clipboard write to one in-flight snapshot and the
+// newest pending replacement. Generation admission remains in the core owner.
+export class TextClipboardWrites {
+  constructor(write,complete){this.write=write;this.complete=complete;this.pending=null;this.running=false;}
+  submit(item){this.pending=item;void this.drain();}
+  clear(){this.pending=null;}
+  async drain(){
+    if(this.running)return;this.running=true;
+    try{while(this.pending){const item=this.pending;this.pending=null;let ok=false;try{await this.write(item.text);ok=true;}catch{}this.complete({type:'clipboard-host-result',generation:item.generation,ok});}}
+    finally{this.running=false;}
   }
 }

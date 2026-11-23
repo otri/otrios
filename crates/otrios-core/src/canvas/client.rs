@@ -3,6 +3,7 @@
 use super::text_viewport::TextViewport;
 use super::*;
 pub(super) mod breadcrumbs;
+mod clipboard;
 mod focus;
 mod host_access;
 mod host_map;
@@ -277,6 +278,9 @@ pub struct ResourceUsage {
 }
 #[derive(Default)]
 pub struct Client {
+    clipboard: super::clipboard::Clipboard,
+    clipboard_write: Option<clipboard::Write>,
+    clipboard_notice: String,
     responder_focus: Mutex<crate::dashboard::input::focus::Focus>,
     component_runtime: Arc<super::component_behavior::Runtime>,
     transfer_caps: super::host_ui::transfers::Capabilities,
@@ -481,7 +485,15 @@ impl Client {
         } else {
             None
         };
+        let clipboard_identity = self.spaces.snapshot().map(|s| s.identity.clone());
         let changed = self.spaces.receive(bytes).map_err(err)?;
+        if clipboard_identity.is_some()
+            && clipboard_identity != self.spaces.snapshot().map(|s| s.identity.clone())
+        {
+            self.clipboard.clear();
+            self.clipboard_write = None;
+            self.clipboard_notice.clear();
+        }
         if changed {
             let preferences = self.user_preferences();
             self.set_appearance(
@@ -1258,6 +1270,8 @@ impl Client {
                 self.auth_required = true;
             }
             HostAction::SignOut => {
+                self.clipboard.clear();
+                self.clipboard_write = None;
                 self.sign_out_requested = true;
             }
             action => {
@@ -1848,7 +1862,10 @@ impl Client {
             candidate.mount.invalidate();
         }
         if let Some(m) = &mut self.active {
-            m.font = Some(font);
+            m.font = Some(font.clone());
+            if let Some(view) = &mut m.drawing {
+                view.editor.font = Some(font);
+            }
             m.invalidate();
         }
     }
@@ -2104,7 +2121,12 @@ impl Client {
                     || m.delete_pointer_active()
                     || m.input.active()
                     || m.keyboard_pointer.is_some()
-                    || m.drawing.as_ref().is_some_and(|v| v.external_pan)
+                    || m.drawing.as_ref().is_some_and(|v| {
+                        v.external_pan
+                            || v.editor.draft.is_some()
+                            || v.editor.gesture.is_some()
+                            || v.editor.panel.active()
+                    })
                     || m.order_drag.is_some()
                     || m.text_views.values().any(TextViewport::active)
                     || m.preview_scroll.as_ref().is_some_and(|s| s.touching())
@@ -2545,6 +2567,9 @@ impl Client {
         self.navigate("").is_ok()
     }
     pub fn clear_private(&mut self) {
+        self.clipboard.clear();
+        self.clipboard_write = None;
+        self.clipboard_notice.clear();
         self.transfer_task = None;
         self.transfer_copy = None;
         let host = self.host_active;
@@ -2872,6 +2897,9 @@ impl Client {
                         return Err("Missing initial app view".into());
                     }
                     candidate.font = self.font.clone();
+                    if let Some(view) = &mut candidate.drawing {
+                        view.editor.font = candidate.font.clone();
+                    }
                     if let Some(chat) = &mut candidate.chat
                         && let Some(viewport) = self.layout_viewport
                     {
@@ -3014,9 +3042,12 @@ impl Client {
                 }
                 let drawing_before = m.drawing.as_ref().and_then(|_| m.doc.drawing_hash());
                 if m.doc.receive(&bytes)? {
+                    if let Some(view) = &mut m.drawing {
+                        view.editor.sync(m.doc.drawing()?, m.doc.drawing_result());
+                    }
                     let changed = m.refresh()?;
-                    let drawing_changed =
-                        m.drawing.is_some() && drawing_before != m.doc.drawing_hash();
+                    let drawing_changed = m.drawing.is_some();
+                    let _ = drawing_before; // Receipts also change local history/draft feedback.
                     if drawing_changed {
                         m.invalidate();
                     }
@@ -3052,6 +3083,10 @@ impl Client {
         Ok(self.poll_leave()? || changed)
     }
     fn discard_revoked(&mut self, epoch: u32) -> Result<bool> {
+        if self.active.as_ref().is_some_and(|m| m.epoch == epoch) {
+            self.clipboard.clear();
+            self.clipboard_write = None;
+        }
         if self.active.as_ref().is_some_and(|m| m.epoch == epoch) {
             // Revoke held presentation frames for every collection,
             // including a public app used inside a Closed Space.
@@ -3634,6 +3669,8 @@ impl Client {
                 if !self.session_controls || !self.private() {
                     return Ok(false);
                 }
+                self.clipboard.clear();
+                self.clipboard_write = None;
                 self.sign_out_requested = true;
                 return Ok(true);
             }
@@ -3861,6 +3898,9 @@ impl Client {
         } else {
             self.scene()?
         };
+        if let Some(changed) = self.drawing_panel_pointer(event, at, &scene)? {
+            return Ok(changed);
+        }
         let m = self.active.as_mut().ok_or("No Canvas")?;
         let replayed = if let Some(chat) = &mut m.chat {
             chat.replay_pointer(event)?
@@ -3915,6 +3955,13 @@ impl Client {
             .iter()
             .rev()
             .find_map(|node| {
+                if let Some(TouchResponder::Activate(Action::KeyboardKey(key))) =
+                    node.node.responder
+                {
+                    if key < 1000 {
+                        return Some(key);
+                    }
+                }
                 if let Some(key) = m
                     .designer
                     .as_ref()
@@ -4004,6 +4051,9 @@ impl Client {
         if pad && let Some(g) = &delivery.gesture {
             if let Some(view) = &mut m.drawing {
                 let board = m.doc.drawing()?;
+                view.editor.sync(board.clone(), m.doc.drawing_result());
+                view.editor.font = m.font.clone();
+                view.editor.at = at;
                 let camera_before = view.camera();
                 let editable = m.binding.as_ref().is_none_or(|b| b.editable);
                 for command in
@@ -4014,7 +4064,10 @@ impl Client {
                 if camera_before != view.camera() {
                     view.camera_changed(m.now);
                 }
-                m.invalidate_presentation();
+                if view.editor.draft.is_some() {
+                    m.keyboard.focus();
+                }
+                m.invalidate();
                 return Ok(true);
             }
             m.ink.gesture(event.id, g, m.now);
@@ -4123,6 +4176,11 @@ impl Client {
         self.deliver(InputRouter::activate(self.scene()?.as_ref(), id), None)
     }
     fn deliver(&mut self, d: Delivery, pointer: Option<(u32, bool)>) -> Result<bool> {
+        if let Some(g) = &d.gesture {
+            if g.action == Action::Drawing(55) {
+                return self.drawing_opacity(g.phase, g.local[0] / g.extent[0].max(1.));
+            }
+        }
         if let Some(g) = d.gesture
             && let Action::AppEvent(control) = g.action
         {
@@ -4186,6 +4244,12 @@ impl Client {
                 None
             };
             return self.dispatch_event_input(self.epoch(), control, a, b, input);
+        }
+        if let Some(Action::Drawing(code)) = d.action {
+            return self.drawing_action(self.epoch(), code);
+        }
+        if let Some(Action::Clipboard(command)) = d.action {
+            return self.clipboard_command(command);
         }
         match d.action {
             Some(Action::AppNavigate(id)) => {
@@ -4281,6 +4345,7 @@ impl Client {
             m.focus.is_some()
                 || m.designer.as_ref().is_some_and(|d| d.editor_focused())
                 || m.chat.as_ref().is_some_and(super::chat::Client::editing)
+                || m.drawing.as_ref().is_some_and(|v| v.editor.draft.is_some())
         })
     }
     /// Native browser fields mirror only visible, editable controls in this
@@ -4303,6 +4368,19 @@ impl Client {
             .designer
             .as_ref()
             .map_or_else(Vec::new, |d| d.editor_inputs(&scene, font));
+        if let Some(view) = &m.drawing {
+            if let Some(d) = &view.editor.draft
+                && !m.breadcrumbs.as_ref().is_some_and(|b| b.account_open)
+            {
+                let mut input = d.buffer.host_input(super::drawing::paint::TEXT_ID, true);
+                input.enter_submits = false;
+                input.bounds = view.text_input_bounds(m.viewport, m.keyboard.visible);
+                input.font_size = font.metrics().cache_em(1.);
+                input.line_height = font.metrics().line_height(1.);
+                input.inset = [12.; 4];
+                inputs.push(input);
+            }
+        }
         for owner in scene.controls() {
             let Some(TouchResponder::Activate(Action::AppEvent(control))) = owner.node.responder
             else {
@@ -4446,6 +4524,19 @@ impl Client {
             self.commit_host_label()?;
         }
         let m = self.active.as_mut().ok_or("No Canvas")?;
+        if let Some(view) = &mut m.drawing {
+            if m.binding.as_ref().is_some_and(|b| !b.editable) {
+                return Ok(false);
+            }
+            if let Some(d) = &mut view.editor.draft {
+                let changed = match edit {
+                    Edit::Enter => d.buffer.edit(&Edit::Commit("\n".into())),
+                    _ => d.buffer.edit(edit),
+                };
+                m.invalidate();
+                return Ok(changed);
+            }
+        }
         if let Some(chat) = &mut m.chat {
             let changed = chat.edit(edit)?;
             if !chat.editing() {
@@ -4558,6 +4649,27 @@ impl Client {
         Ok(self.apply_restored_editor_focus()? || changed)
     }
     fn back_inner(&mut self) -> Result<bool> {
+        if let Some(m) = &mut self.active {
+            if let Some(view) = &mut m.drawing {
+                if view.editor.draft.is_some()
+                    || view.editor.gesture.is_some()
+                    || view.editor.help
+                    || view.editor.properties
+                    || view.editor.zoom_menu
+                    || !view.editor.selected.is_empty()
+                {
+                    view.cancel();
+                    view.editor.draft = None;
+                    view.editor.selected.clear();
+                    view.editor.help = false;
+                    view.editor.properties = false;
+                    view.editor.zoom_menu = false;
+                    m.keyboard.hide();
+                    m.invalidate();
+                    return Ok(true);
+                }
+            }
+        }
         if self
             .active
             .as_ref()
@@ -4896,6 +5008,17 @@ impl Client {
         }))
     }
     pub fn adjust_control(&mut self, id: u32, dx: i16, dy: i16) -> Result<bool> {
+        if id == super::drawing::paint::BASE + 55 * 8 {
+            let Some(current) = self.control_value(id)? else {
+                return Ok(false);
+            };
+            let step = if dx != 0 { dx.signum() } else { -dy.signum() } as f32 * 0.05;
+            self.drawing_opacity(PointerPhase::Down, current as f32 / 100.)?;
+            return self.drawing_opacity(
+                PointerPhase::Up,
+                (current as f32 / 100. + step).clamp(0., 1.),
+            );
+        }
         if self.local_uninstall {
             return Ok(false);
         }
@@ -4942,6 +5065,16 @@ impl Client {
         self.event(self.epoch(), control, a, b)
     }
     pub fn control_value(&self, id: u32) -> Result<Option<f64>> {
+        if id == super::drawing::paint::BASE + 55 * 8 {
+            return Ok(self
+                .active
+                .as_ref()
+                .and_then(|m| m.drawing.as_ref())
+                .filter(|v| v.editor.properties)
+                .map(|v| {
+                    v.editor.opacity_preview.unwrap_or(v.editor.style.opacity) as f64 * 100. / 255.
+                }));
+        }
         let scene = self.scene()?;
         let action = InputRouter::activate(scene.as_ref(), id).action;
         let Some(Action::AppEvent(control)) = action else {
@@ -5209,6 +5342,9 @@ impl Mount {
         Ok(())
     }
     fn refresh(&mut self) -> Result<bool> {
+        if let Some(view) = &mut self.drawing {
+            view.editor.font = self.font.clone();
+        }
         let capture = self.capture_validation.take();
         self.sync_oib_style_mode();
         let mut oib_changed = self.sync_working_copy()?;
@@ -6499,6 +6635,21 @@ fn present_scene(m: &Mount, scene: &Scene) -> Result<Scene> {
     }
     shell_style::present(&mut root, m);
     breadcrumbs::present(&mut root, m);
+    if let Some(view) = &m.drawing {
+        root.children.extend(view.chrome(
+            m.viewport,
+            m.shell_appearance == oib_workspace::Appearance::Dark,
+            m.binding.as_ref().is_none_or(|b| b.editable),
+            &m.keyboard,
+        ));
+        if view.editor.draft.is_some() {
+            root.children.extend(super::drawing::paint::keyboard_nodes(
+                m.viewport,
+                &m.keyboard,
+                m.shell_appearance == oib_workspace::Appearance::Dark,
+            ));
+        }
+    }
     if let Some(chat) = &m.chat {
         chat.scope_modal_controls(&mut root);
     }

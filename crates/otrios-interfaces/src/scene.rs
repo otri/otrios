@@ -67,6 +67,9 @@ pub enum Action {
     AppEvent(u8),
     AppNavigate(u8),
     KeyboardKey(u16),
+    /// Shared drawing responder commands; host adapters do not interpret them.
+    Drawing(u16),
+    Clipboard(crate::clipboard::Command),
 }
 #[cfg_attr(feature = "layout", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

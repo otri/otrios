@@ -495,6 +495,7 @@ pub(super) fn run() -> Result<(), String> {
                         world_resources.retain(|id, _| world.keep.contains(id));
                         let mut world_slots = vec![];
                         let mut origins = vec![];
+                        let mut world_styles = vec![];
                         for draw in &world.draws {
                             let slot = if let Some(slot) = world_resources.get(&draw.version) {
                                 *slot
@@ -512,10 +513,19 @@ pub(super) fn run() -> Result<(), String> {
                             };
                             world_slots.push(slot);
                             origins.extend(draw.origin);
+                            world_styles.extend([
+                                draw.width,
+                                if draw.variable { 1. } else { 0. },
+                                draw.tint[0],
+                                draw.tint[1],
+                                draw.tint[2],
+                                draw.tint[3],
+                            ]);
                         }
-                        display.world_frame(
+                        display.world_frame_styled(
                             &world_slots,
                             &origins,
+                            &world_styles,
                             [
                                 world.scale,
                                 world.extent[0],

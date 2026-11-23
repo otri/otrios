@@ -98,7 +98,7 @@ function sendFrame(){
 function clearPresentation(){modelTextures.clear();worldResources.clear();chatLogKey='';composition=null;documents.reset();presentation.reset();lastChunked=false;syncInk();lastTextGeneration=lastPaint=lastPlacement=lastSemantics=lastEffects=0;postMessage({type:'clear-private'});}
 async function signOut(){if(signingOut)return;signingOut=true;transportReady=false;dropPrivate();app.set_session_controls(false);publish();const done=await monitoring.logout();signingOut=false;if(done)postMessage({type:'transport-reconnect'});else postMessage({type:'warning',message:'Could not finish signing out. Reload to retry.'});}
 function dropPrivate(){if(!app.private())return;app.clear_private();clearPresentation();}
-function outgoing(){const actor=app.transfer_actor();if(actor!==transferActor){transferActor=actor;postMessage({type:'transfer-reset'});}const task=JSON.parse(app.take_transfer_task());if(task)postMessage({type:'transfer-task',task});if(transportReady)while(stateSends<4){const mountEpoch=timings?app.pending_mount_epoch():0,bytes=app.outgoing();if(!bytes)break;let timing;if(navigationTiming&&mountEpoch&&app.pending_mount_epoch()===0){navigationTiming.epoch=mountEpoch;navigationTiming.mountQueued=timingNow();timing={...navigationTiming};}stateSends++;postMessage({type:'state-send',bytes,epoch:transportEpoch,...(timing?{timing}:{})},[bytes.buffer]);}pumpChat();pumpCollection();pumpSpaces();const download=JSON.parse(app.take_chat_download());if(download){const [asset,data]=download,bytes=Uint8Array.from(data);postMessage({type:'chat-download',epoch:app.epoch(),name:asset.name,bytes},[bytes.buffer]);}}
+function outgoing(){const clipboard=JSON.parse(app.take_clipboard_write());if(clipboard)postMessage({type:'clipboard-write',...clipboard});const actor=app.transfer_actor();if(actor!==transferActor){transferActor=actor;postMessage({type:'transfer-reset'});}const task=JSON.parse(app.take_transfer_task());if(task)postMessage({type:'transfer-task',task});if(transportReady)while(stateSends<4){const mountEpoch=timings?app.pending_mount_epoch():0,bytes=app.outgoing();if(!bytes)break;let timing;if(navigationTiming&&mountEpoch&&app.pending_mount_epoch()===0){navigationTiming.epoch=mountEpoch;navigationTiming.mountQueued=timingNow();timing={...navigationTiming};}stateSends++;postMessage({type:'state-send',bytes,epoch:transportEpoch,...(timing?{timing}:{})},[bytes.buffer]);}pumpChat();pumpCollection();pumpSpaces();const download=JSON.parse(app.take_chat_download());if(download){const [asset,data]=download,bytes=Uint8Array.from(data);postMessage({type:'chat-download',epoch:app.epoch(),name:asset.name,bytes},[bytes.buffer]);}}
 function reloadReady(){return !composition&&!app.input_busy()&&(!stateOnline||app.reload_ready());}
 function release(message){
   const r=message.release;if(!validRelease(r))return;
@@ -200,7 +200,7 @@ onmessage=async({data:m})=>{try{
   const workerStarted=timings?timingNow():0;
   const pointerCommand=['pointer','pointer-batch'].includes(m.type);
   if(!pointerCommand)tick(performance.now(),Date.now()/1000);let changed=false;
-  const applyPointer=args=>app.pointer(m.epoch??app.epoch(),...args.slice(0,4),Number.isFinite(args[4])?Math.max(0,args[4]-(performance.timeOrigin||0)):performance.now());
+  const applyPointer=args=>{app.drawing_sample(Number.isFinite(args[5])?args[5]:0,args[6]===true);return app.pointer(m.epoch??app.epoch(),...args.slice(0,4),Number.isFinite(args[4])?Math.max(0,args[4]-(performance.timeOrigin||0)):performance.now());};
   if(['pointer','pointer-batch','activate','adjust','map-scroll','drawing-camera','focus-control','focus-next','focus-key'].includes(m.type)&&m.viewportRevision!==undefined&&m.viewportRevision!==viewportRevision){postMessage({type:'command-ack'});return;}
   switch(m.type){
     case 'viewport':if(!m.preserveInput)app.cancel_input();if(m.layoutViewport)app.set_layout_viewport(...m.layoutViewport);changed=app.set_viewport(...m.size);changed=!!app.ui_ref()||changed;break;
@@ -222,9 +222,16 @@ onmessage=async({data:m})=>{try{
     case 'focus-key':changed=app.focus_key(m.epoch,m.key);break;
     case 'text-focus':changed=app.focus_control(m.epoch,m.id,!!m.visible);changed=app.activate(m.epoch,m.id)||changed;break;
     case 'text-input':changed=app.replace_text_input(m.epoch,m.id,m.text,m.cursor,m.anchor,!!m.selectionOnly);changed=app.scroll_text_input(m.epoch,m.id,m.scroll||0)||changed;break;
+    case 'drawing-panel-scroll':changed=app.scroll_drawing_panel(m.epoch,m.delta);break;
+    case 'drawing-action':changed=app.drawing_action(m.epoch,m.code);break;
+    case 'clipboard-copy':if(m.epoch===app.epoch())changed=app.copy_text();break;
+    case 'clipboard-paste':changed=app.paste_text(m.epoch,m.text);break;
+    case 'clipboard-write-text':changed=m.id!==undefined?app.import_text_input_clipboard(m.epoch,m.id,m.text):app.write_clipboard_text(m.epoch,m.text,!!m.export);break;
+    case 'clipboard-host-result':changed=app.clipboard_host_result(BigInt(m.generation),!!m.ok);break;
     case 'drawing-camera':changed=m.factor!==undefined?app.zoom_drawing(m.epoch,m.factor,...m.position):app.pan_drawing(m.epoch,...m.delta,!!m.active);break;
     case 'map-scroll':changed=Array.isArray(m.position)?app.scroll_at(m.epoch,m.delta,...m.position):app.scroll_map(m.epoch,m.delta);break;
     case 'text-scroll':changed=app.scroll_text_input(m.epoch,m.id,m.scroll);break;
+    case 'text-submit':changed=app.text_input_key(m.epoch,m.id,'Submit');break;
     case 'text-enter':changed=app.text_input_key(m.epoch,m.id,'Enter');break;
     case 'text-tab':changed=app.focus_next(m.epoch,!!m.backward);break;
     case 'text-cancel':changed=app.cancel_text_input(m.epoch,m.id);break;

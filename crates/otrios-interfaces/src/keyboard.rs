@@ -36,6 +36,8 @@ pub struct TextInput {
     pub anchor: u32,
     pub focused: bool,
     pub multiline: bool,
+    /// Multiline fields may reserve Enter for submission; otherwise it inserts a newline.
+    pub enter_submits: bool,
     pub secret: bool,
     pub max_bytes: usize,
     pub bounds: [f32; 4],
