@@ -1,0 +1,19 @@
+{
+  "linux_authority_startup": true,
+  "health": {
+    "app_roots": 13,
+    "catalogs": 1,
+    "ink_limit": 96,
+    "ink_subscribers": 0,
+    "peer_limits": [
+      64,
+      32
+    ],
+    "presentation": false,
+    "public_sessions": 0,
+    "release": "development",
+    "status": "ok",
+    "trusted_sessions": 0
+  },
+  "signed_release_activated": false
+}

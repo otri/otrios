@@ -186,13 +186,31 @@ impl Editor {
             if redo { 2 } else { 1 },
         )
     }
+    fn applicable(s: &Stroke, value: &Value) -> bool {
+        !matches!(value, Value::Width(_) | Value::Variable(_)) || s.text.is_none()
+    }
+    pub fn mixed(&self, value: &Value) -> bool {
+        let mut first = None;
+        for s in
+            self.board.strokes.iter().filter(|s| {
+                !s.deleted && self.selected.contains(&s.id) && Self::applicable(s, value)
+            })
+        {
+            if let Ok(current) = state::drawing::property(s, value) {
+                if first.as_ref().is_some_and(|v| *v != current) {
+                    return true;
+                }
+                first = Some(current);
+            }
+        }
+        false
+    }
     pub fn set(&mut self, value: Value) -> Result<Vec<Command>> {
         let mut changes = vec![];
-        for s in self
-            .board
-            .strokes
-            .iter()
-            .filter(|s| !s.deleted && self.selected.contains(&s.id))
+        for s in
+            self.board.strokes.iter().filter(|s| {
+                !s.deleted && self.selected.contains(&s.id) && Self::applicable(s, &value)
+            })
         {
             if let Ok(old) = state::drawing::property(s, &value) {
                 if old != value {

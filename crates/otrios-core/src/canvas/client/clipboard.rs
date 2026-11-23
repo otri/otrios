@@ -7,6 +7,15 @@ pub struct Write {
     pub generation: String,
     pub text: String,
 }
+impl Mount {
+    pub(super) fn drawing_modal_open(&self) -> bool {
+        self.drawing.as_ref().is_some_and(|view| {
+            view.editor.help
+                || view.editor.zoom_menu
+                || (view.editor.properties && self.viewport[0] < 700.)
+        })
+    }
+}
 impl Client {
     fn clipboard_feedback(&mut self) {
         if let Some(m) = &mut self.active {
@@ -75,7 +84,7 @@ impl Client {
         if self
             .active
             .as_ref()
-            .is_some_and(|m| m.breadcrumbs.as_ref().is_some_and(|b| b.account_open))
+            .is_some_and(|m| m.local_modal_open() || m.drawing_modal_open())
         {
             return Ok(false);
         }
@@ -142,9 +151,11 @@ impl Client {
             }
             return Ok(false);
         }
-        if self.active.as_ref().is_some_and(|m| {
-            m.local_modal_open() || m.breadcrumbs.as_ref().is_some_and(|b| b.account_open)
-        }) {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|m| m.local_modal_open() || m.drawing_modal_open())
+        {
             return Ok(false);
         }
         let m = self.active.as_mut().ok_or("No Canvas")?;
@@ -398,6 +409,19 @@ impl Client {
     pub fn drawing_action(&mut self, epoch: u32, code: u16) -> Result<bool> {
         if epoch != self.epoch() || self.active.is_none() {
             return Ok(false);
+        }
+        if self.active.as_ref().is_some_and(Mount::drawing_modal_open) {
+            let scene = self.scene()?;
+            let admitted = scene.controls().iter().any(|c| {
+                c.node.responder == Some(TouchResponder::Activate(Action::Drawing(code)))
+                    && scene.path(c.node.id).is_some_and(|path| {
+                        path.iter()
+                            .any(|n| n.node.id == super::super::drawing::paint::BASE + 14999)
+                    })
+            });
+            if !admitted {
+                return Ok(false);
+            }
         }
         let m = self.active.as_mut().ok_or("No Canvas")?;
         if m.breadcrumbs.as_ref().is_some_and(|b| b.account_open) {

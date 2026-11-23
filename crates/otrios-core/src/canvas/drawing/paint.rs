@@ -6,6 +6,7 @@ use crate::dashboard::{
     components::{canvas, node, text},
     keyboard::Keyboard,
 };
+use otrios_interfaces::drawing::Value;
 use otrios_interfaces::scene::{Action, Primitive, SwitchSemantics, TouchResponder};
 pub const BASE: u32 = 3_800_000_000;
 pub const TEXT_ID: u32 = BASE + 20_000;
@@ -504,12 +505,13 @@ impl View {
         }
         if self.editor.tool == Tool::Select || self.editor.draft.is_some() {
             let ay = y + 86.;
-            let aw = ((w - 32.) / 4.).min(110.);
+            let aw = ((w - 32.) / 5.).min(110.);
             for (i, (code, label, caption)) in [
                 (1000, "Copy text to clipboard", "Copy"),
                 (1001, "Paste text from OTriOS", "Paste"),
                 (21, "Edit selected text", "Edit text"),
-                (18, "Select all objects", "Select all"),
+                (18, "Select all objects", "All"),
+                (19, "Clear selection", "None"),
             ]
             .into_iter()
             .enumerate()
@@ -575,10 +577,23 @@ impl View {
                     color: p.bg,
                 },
             ));
+            let mixed_color = self.editor.mixed(&Value::Color([0; 3]));
+            let mixed_width = self.editor.mixed(&Value::Width(0));
+            let mixed_variable = self.editor.mixed(&Value::Variable(false));
+            let mixed_size = self.editor.mixed(&Value::Size(0));
+            let mixed_align = self.editor.mixed(&Value::Align(0));
+            let mixed_opacity = self.editor.mixed(&Value::Opacity(0));
             let mut cy = 8.;
-            panel
-                .children
-                .push(label(BASE + 12002, [12., cy, pw - 24., 24.], "Color", p));
+            panel.children.push(label(
+                BASE + 12002,
+                [12., cy, pw - 24., 24.],
+                if mixed_color {
+                    "Color (mixed)"
+                } else {
+                    "Color"
+                },
+                p,
+            ));
             cy += 28.;
             for (i, name) in ["Ink", "Red", "Green", "Blue", "Orange"].iter().enumerate() {
                 let mut b = button(
@@ -591,14 +606,15 @@ impl View {
                     ],
                     name,
                     name,
-                    self.editor.style.color
-                        == [
-                            [30, 30, 30],
-                            [224, 49, 49],
-                            [47, 158, 68],
-                            [25, 113, 194],
-                            [240, 140, 0],
-                        ][i],
+                    !mixed_color
+                        && self.editor.style.color
+                            == [
+                                [30, 30, 30],
+                                [224, 49, 49],
+                                [47, 158, 68],
+                                [25, 113, 194],
+                                [240, 140, 0],
+                            ][i],
                     editable,
                     p,
                 );
@@ -651,7 +667,11 @@ impl View {
                 panel.children.push(label(
                     BASE + 12003,
                     [12., cy, pw - 24., 24.],
-                    "Font size",
+                    if mixed_size {
+                        "Font size (mixed)"
+                    } else {
+                        "Font size"
+                    },
                     p,
                 ));
                 cy += 26.;
@@ -666,12 +686,23 @@ impl View {
                         ],
                         caption,
                         caption,
-                        self.editor.size == [20, 28, 36, 48][i],
+                        !mixed_size && self.editor.size == [20, 28, 36, 48][i],
                         editable,
                         p,
                     ));
                 }
                 cy += 54.;
+                panel.children.push(label(
+                    BASE + 12005,
+                    [12., cy, pw - 24., 24.],
+                    if mixed_align {
+                        "Alignment (mixed)"
+                    } else {
+                        "Alignment"
+                    },
+                    p,
+                ));
+                cy += 26.;
                 for (i, caption) in ["Left", "Center", "Right"].iter().enumerate() {
                     panel.children.push(button(
                         64 + i as u16,
@@ -683,17 +714,29 @@ impl View {
                         ],
                         caption,
                         caption,
-                        self.editor.align == i as u8,
+                        !mixed_align && self.editor.align == i as u8,
                         editable,
                         p,
                     ));
                 }
                 cy += 54.;
-            } else {
+            }
+            if (self.editor.selected.is_empty() && self.editor.tool != Tool::Text)
+                || self
+                    .editor
+                    .board
+                    .strokes
+                    .iter()
+                    .any(|s| !s.deleted && s.text.is_none() && self.editor.selected.contains(&s.id))
+            {
                 panel.children.push(label(
-                    BASE + 12003,
+                    BASE + 12006,
                     [12., cy, pw - 24., 24.],
-                    "Stroke width",
+                    if mixed_width {
+                        "Stroke width (mixed)"
+                    } else {
+                        "Stroke width"
+                    },
                     p,
                 ));
                 cy += 26.;
@@ -708,12 +751,21 @@ impl View {
                         ],
                         caption,
                         caption,
-                        self.editor.style.width == [4, 8, 16][i],
+                        !mixed_width && self.editor.style.width == [4, 8, 16][i],
                         editable,
                         p,
                     ));
                 }
                 cy += 54.;
+                if mixed_variable {
+                    panel.children.push(label(
+                        BASE + 12007,
+                        [12., cy, pw - 24., 24.],
+                        "Pressure (mixed)",
+                        p,
+                    ));
+                    cy += 26.;
+                }
                 for (i, caption) in ["Uniform", "Pressure / speed"].iter().enumerate() {
                     panel.children.push(button(
                         43 + i as u16,
@@ -725,16 +777,23 @@ impl View {
                         ],
                         caption,
                         caption,
-                        self.editor.style.variable == (i == 1),
+                        !mixed_variable && self.editor.style.variable == (i == 1),
                         editable,
                         p,
                     ));
                 }
                 cy += 54.;
             }
-            panel
-                .children
-                .push(label(BASE + 12004, [12., cy, pw - 24., 24.], "Opacity", p));
+            panel.children.push(label(
+                BASE + 12004,
+                [12., cy, pw - 24., 24.],
+                if mixed_opacity {
+                    "Opacity (mixed)"
+                } else {
+                    "Opacity"
+                },
+                p,
+            ));
             cy += 26.;
             for (i, caption) in ["0", "25", "50", "75", "100"].iter().enumerate() {
                 panel.children.push(button(
@@ -747,7 +806,7 @@ impl View {
                     ],
                     caption,
                     caption,
-                    self.editor.style.opacity == [0, 64, 128, 191, 255][i],
+                    !mixed_opacity && self.editor.style.opacity == [0, 64, 128, 191, 255][i],
                     editable,
                     p,
                 ));

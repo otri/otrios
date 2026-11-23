@@ -6079,6 +6079,117 @@ fn shared_touch_tracing_syncs_across_aspects_and_keeps_camera_local() {
         a.resource_usage().drawing.unwrap().zoom,
         b.resource_usage().drawing.unwrap().zoom
     );
+    // Box selection spans ink and text. A group move is one property-local
+    // history action, and mixed styling applies only the chosen property.
+    a.paste_text(a.epoch(), Some("Group text")).unwrap();
+    pump(&mut a, &mut doc, &mut sa);
+    a.drawing_action(a.epoch(), 31).unwrap(); // red text; ink remains black
+    pump(&mut a, &mut doc, &mut sa);
+    a.drawing_action(a.epoch(), 1).unwrap();
+    for (phase, position) in [
+        (PointerPhase::Down, [600., 350.]),
+        (PointerPhase::Move, [1000., 550.]),
+        (PointerPhase::Up, [1000., 550.]),
+    ] {
+        a.pointer_at(
+            a.epoch(),
+            PointerEvent {
+                id: 2,
+                phase,
+                position,
+            },
+            200,
+        )
+        .unwrap();
+    }
+    a.drawing_action(a.epoch(), 5).unwrap();
+    let colors = ["Ink", "Red", "Green", "Blue", "Orange"];
+    for control in a.scene().unwrap().controls().iter().filter(|c| {
+        c.node
+            .semantics
+            .as_ref()
+            .is_some_and(|s| colors.contains(&s.label.as_str()))
+    }) {
+        assert!(a.control_is_toggle(control.node.id).unwrap());
+    }
+
+    assert!(
+        a.scene()
+            .unwrap()
+            .controls()
+            .iter()
+            .filter(|c| c
+                .node
+                .semantics
+                .as_ref()
+                .is_some_and(|s| colors.contains(&s.label.as_str())))
+            .all(|c| !c.node.semantics.as_ref().unwrap().checked),
+        "mixed colors select no individual swatch"
+    );
+    a.drawing_action(a.epoch(), 32).unwrap();
+    pump(&mut a, &mut doc, &mut sa);
+    assert!(
+        doc.drawing()
+            .unwrap()
+            .strokes
+            .iter()
+            .all(|s| s.style.as_ref().unwrap().color == [47, 158, 68])
+    );
+    a.drawing_action(a.epoch(), 15).unwrap();
+    pump(&mut a, &mut doc, &mut sa);
+    let colors_before = doc
+        .drawing()
+        .unwrap()
+        .strokes
+        .iter()
+        .map(|s| s.style.as_ref().unwrap().color)
+        .collect::<Vec<_>>();
+    assert_ne!(colors_before[0], colors_before[1]);
+    for (phase, position) in [
+        (PointerPhase::Down, [650., 410.]),
+        (PointerPhase::Move, [690., 460.]),
+        (PointerPhase::Up, [690., 460.]),
+    ] {
+        a.pointer_at(
+            a.epoch(),
+            PointerEvent {
+                id: 3,
+                phase,
+                position,
+            },
+            300,
+        )
+        .unwrap();
+    }
+    pump(&mut a, &mut doc, &mut sa);
+    assert!(
+        doc.drawing()
+            .unwrap()
+            .strokes
+            .iter()
+            .all(|s| s.position == [160, 200]),
+        "a selected text hit moves both types"
+    );
+    a.drawing_action(a.epoch(), 15).unwrap();
+    pump(&mut a, &mut doc, &mut sa);
+    assert!(
+        doc.drawing()
+            .unwrap()
+            .strokes
+            .iter()
+            .all(|s| s.position == [0, 0])
+    );
+    assert_eq!(
+        doc.drawing()
+            .unwrap()
+            .strokes
+            .iter()
+            .map(|s| s.style.as_ref().unwrap().color)
+            .collect::<Vec<_>>(),
+        colors_before,
+        "move undo preserves independent style"
+    );
+    a.drawing_action(a.epoch(), 5).unwrap();
     // Cloned snapshots can share the decoded cache, but never its selected hash.
     let (_, overlay) = a
         .document_scene_parts(&a.scene().unwrap())
@@ -6224,6 +6335,16 @@ fn common_text_clipboard_crosses_relay_and_draw_without_copying_app_identity() {
             .value,
         "Draw → Relay 日本語"
     );
+    c.drawing_action(c.epoch(), 6).unwrap();
+    assert!(c.focus_state().unwrap().modal);
+    assert!(
+        !c.drawing_action(c.epoch(), 20).unwrap(),
+        "shortcuts cannot delete behind the Help barrier"
+    );
+    assert!(!c.copy_text().unwrap());
+    assert!(!c.paste_text(c.epoch(), Some("behind modal")).unwrap());
+    c.drawing_action(c.epoch(), 8).unwrap();
+    assert!(!c.focus_state().unwrap().modal);
     for size in [[320., 300.], [400., 800.], [1280., 800.]] {
         c.set_viewport(size).unwrap();
         c.scene().unwrap();

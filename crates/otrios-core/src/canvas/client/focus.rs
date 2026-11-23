@@ -22,14 +22,9 @@ impl Client {
             scopes.push(panel.node());
             container = Some(panel.node());
         }
-        if let Some(view) = &m.drawing {
-            if view.editor.help
-                || view.editor.zoom_menu
-                || (view.editor.properties && m.viewport[0] < 700.)
-            {
-                scopes.push(super::super::drawing::paint::BASE + 14999);
-                container = Some(super::super::drawing::paint::BASE + 14999);
-            }
+        if m.drawing_modal_open() {
+            scopes.push(super::super::drawing::paint::BASE + 14999);
+            container = Some(super::super::drawing::paint::BASE + 14999);
         }
         if m.chat.as_ref().is_some_and(|chat| chat.info().modal) {
             scopes.push(super::super::chat::MODAL_BARRIER);

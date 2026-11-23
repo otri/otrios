@@ -19,6 +19,18 @@ impl Client {
                     if matches!(self.host_actions.get(&control), Some(HostAction::ToggleRemoveData)))
         }))
     }
+    /// Toggle-button state comes from shared commands, independently of paint.
+    pub fn control_is_toggle(&self, id: u32) -> Result<bool> {
+        Ok(self.scene()?.controls().iter().any(|c| {
+            c.node.id == id
+                && matches!(
+                    c.node.responder,
+                    Some(TouchResponder::Activate(Action::Drawing(
+                        0..=7 | 30..=34 | 40..=44 | 50..=54 | 60..=66,
+                    )))
+                )
+        }))
+    }
     pub(super) fn preview_map_drag(&mut self) {
         let preview = self.host.drag.as_ref().filter(|d| d.moving).and_then(|d| {
             let snapshot = self.spaces.snapshot()?;

@@ -12,12 +12,12 @@ const browser=spawn(arg('--chromium','/Applications/Google Chrome.app/Contents/M
 try{
  const endpoint=await new Promise((resolve,reject)=>{let log='';const timer=setTimeout(()=>reject(Error(log)),20000);browser.stderr.on('data',b=>{log+=b;const m=log.match(/DevTools listening on (ws:\/\/[^\s]+)/);if(m){clearTimeout(timer);resolve(m[1]);}});browser.on('error',reject);});
  socket=new WebSocket(endpoint);await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});
- let serial=0;const pending=new Map(),errors=[];
- socket.addEventListener('message',({data})=>{const m=JSON.parse(data);if(m.id){const q=pending.get(m.id);if(q){pending.delete(m.id);clearTimeout(q.timer);m.error?q.reject(Error(JSON.stringify(m.error))):q.resolve(m.result);}}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails);});
+ let serial=0,hello;const pending=new Map(),errors=[];
+ socket.addEventListener('message',({data})=>{const m=JSON.parse(data);if(m.id){const q=pending.get(m.id);if(q){pending.delete(m.id);clearTimeout(q.timer);m.error?q.reject(Error(JSON.stringify(m.error))):q.resolve(m.result);}}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails);else if(m.method==='Network.webSocketFrameSent'&&m.params.response.opcode===1){try{const value=JSON.parse(m.params.response.payloadData);if(value.type==='hello')hello=value;}catch{}}});
  const call=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++serial,timer=setTimeout(()=>{pending.delete(id);reject(Error(method));},20000);pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params,sessionId}));});
  const {targetId}=await call('Target.createTarget',{url:'about:blank'}),{sessionId}=await call('Target.attachToTarget',{targetId,flatten:true});
  const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},sessionId);if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
- await call('Runtime.enable',{},sessionId);await call('Page.enable',{},sessionId);await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);await call('Page.navigate',{url:baseUrl+'/draw'},sessionId);
+ await call('Runtime.enable',{},sessionId);await call('Page.enable',{},sessionId);await call('Network.enable',{},sessionId);await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);await call('Page.navigate',{url:baseUrl+'/draw'},sessionId);
  let ready=false;for(let i=0;i<300;i++){const s=await evaluate("({screen:document.querySelector('#revision')?.dataset.screen,error:document.querySelector('#error')?.textContent})");if(s.error)throw Error(s.error);if(s.screen==='touch-trace'){ready=true;break;}await new Promise(r=>setTimeout(r,100));}
  const wait=async expression=>{for(let i=0;i<200;i++){if(await evaluate(expression))return;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out: '+expression+' state '+JSON.stringify(await evaluate("({data:{...document.querySelector('#revision')?.dataset},buttons:[...document.querySelectorAll('#controls button')].map(b=>b.getAttribute('aria-label'))})")));};
  const click=async label=>{console.log('Click',label);await wait(`[...document.querySelectorAll('#controls button')].some(b=>b.getAttribute('aria-label')===${JSON.stringify(label)})`);await evaluate(`[...document.querySelectorAll('#controls button')].find(b=>b.getAttribute('aria-label')===${JSON.stringify(label)}).click()`);await new Promise(r=>setTimeout(r,200));};
@@ -34,7 +34,7 @@ try{
  await input('Draw → Relay 日本語');await click('Copy');await click('Done');
  await navigate('/brass-relay');await wait("document.querySelector('#revision')?.dataset.screen==='brass-relay'");await click('Paste text from OTriOS');
  await wait("[...document.querySelectorAll('.canvas-editor')].some(i=>i.value.includes('Draw → Relay 日本語'))");if((await resources()).chat.pending!==0)throw Error('Paste queued a Relay message');
- await navigate('/draw');await wait("document.querySelector('#revision')?.dataset.screen==='touch-trace'");await click('Canvas scale and zoom options');await click('+ Zoom in');await click('Canvas scale and zoom options');await click('Reset zoom');
+ await navigate('/draw');await wait("document.querySelector('#revision')?.dataset.screen==='touch-trace'");await click('Canvas scale and zoom options');await click('+ Zoom in');await click('Canvas scale and zoom options');await click('- Zoom out');await wait("JSON.parse(document.querySelector('#revision').dataset.runtimeResources).drawing.zoom===1");await click('Canvas scale and zoom options');await click('Reset zoom');
  const mouse=async(type,x,y,buttons=0)=>call('Input.dispatchMouseEvent',{type,x,y,button:type==='mouseMoved'?'none':'left',buttons,clickCount:type==='mouseMoved'?0:1},sessionId);
  const stroke=async()=>{await mouse('mousePressed',300,300,1);await mouse('mouseMoved',360,320,1);await mouse('mouseMoved',420,340,1);await mouse('mouseReleased',450,360);};
  const base=(await resources()).drawing.segments;
@@ -45,12 +45,26 @@ try{
  if((await resources()).drawing.segments!==base+1)throw Error('Escape did not cancel erase');
  await mouse('mousePressed',360,320,1);await mouse('mouseReleased',360,320);await wait(`JSON.parse(document.querySelector('#revision').dataset.runtimeResources).drawing.segments===${base}`);
  await click('Undo');await wait(`JSON.parse(document.querySelector('#revision').dataset.runtimeResources).drawing.segments===${base+1}`);
+ // Property round-trips exercise the shared controls after authority receipt.
+ await click('Pen (P)');await click('Tool properties');await click('Red');await click('Thick');await click('Pressure / speed');await click('50');await click('Close panel');
+ await mouse('mousePressed',500,300,1);await mouse('mouseMoved',550,310,1);await mouse('mouseReleased',600,320);
+ await wait(`JSON.parse(document.querySelector('#revision').dataset.runtimeResources).drawing.segments===${base+2}`);
+ await click('Selection (V)');await mouse('mousePressed',550,310,1);await mouse('mouseReleased',550,310);await click('Tool properties');
+ const checked=label=>`[...document.querySelectorAll('#controls button')].find(b=>b.getAttribute('aria-label')===${JSON.stringify(label)})?.getAttribute('aria-pressed')==='true'`;
+ for(const label of ['Red','Thick','Pressure / speed','50'])await wait(checked(label));
+ await click('Close panel');
+ await mouse('mousePressed',250,250,1);await mouse('mouseMoved',1000,550,1);await mouse('mouseReleased',1000,550);await click('Tool properties');
+ const mixed="[...document.querySelectorAll('#controls button')].filter(b=>['Ink','Red','Green','Blue','Orange'].includes(b.getAttribute('aria-label'))).every(b=>b.getAttribute('aria-pressed')==='false')";
+ await wait(mixed);const mixedShot=await call('Page.captureScreenshot',{format:'png'},sessionId);await writeFile(join(output,'draw-mixed-style.png'),Buffer.from(mixedShot.data,'base64'));await click('Green');await wait(checked('Green'));await click('Close panel');await click('Undo');await click('Tool properties');await wait(mixed);await click('Close panel');
+ await mouse('mousePressed',650,410,1);await mouse('mouseMoved',730,450,1);await mouse('mouseReleased',730,450);await new Promise(r=>setTimeout(r,300));await click('Undo');await click('Redo');
+ await click('Canvas scale and zoom options');await click('Zoom to selection');await click('Canvas scale and zoom options');await click('Zoom to fit');await click('Canvas scale and zoom options');await click('Reset zoom');
  await call('Emulation.setDeviceMetricsOverride',{width:400,height:800,deviceScaleFactor:1,mobile:false},sessionId);await new Promise(r=>setTimeout(r,300));await click('Pen (P)');await click('Tool properties');
  const style=await call('Page.captureScreenshot',{format:'png'},sessionId);await writeFile(join(output,'draw-phone-style.png'),Buffer.from(style.data,'base64'));
  console.log('DRAWING_ACCEPTANCE',JSON.stringify({pen:true,undo:true,redo:true,erase_cancel:true,erase_commit:true,objects:(await resources()).drawing.segments,phone_panel:(await resources()).drawing.panel}));
  await click('Close panel');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);await new Promise(r=>setTimeout(r,300));
  if(errors.length)throw Error(JSON.stringify(errors));
- const result={passed:true,authority:baseUrl,text_round_trip:true,relay_messages_sent:0,pen:true,undo_redo:true,erase_cancel:true,erase_commit:true,zoom_reset:(await resources()).drawing.zoom===1,phone_properties:true,runtime_exceptions:errors.length};
+ if(hello?.version!==1||hello.state_protocol!==arg('--protocol','otrios-canvas-sync-v46'))throw Error('Unexpected opening negotiation');
+ const result={passed:true,authority:baseUrl,release_control:hello.version,state_protocol:hello.state_protocol,text_round_trip:true,relay_messages_sent:0,pen:true,undo_redo:true,erase_cancel:true,erase_commit:true,zoom_reset:(await resources()).drawing.zoom===1,phone_properties:true,styled_controls:true,mixed_properties:true,group_move_gesture:true,all_zoom_commands:true,runtime_exceptions:errors.length};
  await writeFile(join(output,'acceptance.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result));
  const shot=await call('Page.captureScreenshot',{format:'png'},sessionId);await writeFile(join(output,'draw-desktop.png'),Buffer.from(shot.data,'base64'));
  if(!ready)throw Error('Draw did not become ready');

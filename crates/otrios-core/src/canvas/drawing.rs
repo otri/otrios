@@ -453,6 +453,12 @@ mod tests {
                 })
                 .collect(),
         };
+        let mut board = board;
+        board.strokes.extend((33..=64).map(|id| Stroke {
+            id: [id; 16],
+            points: vec![[2560, 1600], [2576, 1616]],
+            ..Stroke::default()
+        }));
         board.edited(&[]).unwrap();
         let mut excess = board.clone();
         excess.strokes[0].text.as_mut().unwrap().value = "x\nx".into();

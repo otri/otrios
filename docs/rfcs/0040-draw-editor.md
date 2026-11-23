@@ -74,11 +74,12 @@ peer viewport overlays are painted; the presence transport retains its existing
 
 The initial text presentation is an annotation layer above ink. Ink objects
 retain stable painter order across edits, delete/restore and slot reuse. A single
-interleaved painter stack for text and ink, Shift-additive selection and an
-explicit per-property mixed indicator remain follow-ups. Selection actions
-provide Select All and Clear Selection without modifiers. Property controls show
-the first selected object's values and apply the chosen property to every
-applicable selected object. They preserve separate defaults for new objects.
+interleaved painter stack for text and ink and Shift-additive selection remain
+follow-ups. Selection actions provide Select All and Clear Selection without
+modifiers. Property controls label each differing property as mixed and leave
+its choices unselected. A chosen value applies to every applicable selected object; mixed
+ink/text selections expose both stroke and text properties. They preserve
+separate defaults for new objects.
 Properties open explicitly through Style; the narrow sheet and Help/Zoom menus
 scroll with a pinned close control.
 

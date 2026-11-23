@@ -26,7 +26,9 @@ Legacy segment serialization remains canonical when new fields are absent.
 
 [The active RFC profile](../rfcs/0040-draw-editor.md#active-proof-of-concept-delivery)
 lists exact capacities and deferred UI details. Text currently paints above ink;
-Shift-additive selection and mixed-value indicators remain follow-ups. Images,
+Shift-additive selection remains a follow-up. Mixed selections label differing
+properties, select no individual value, and expose both text and ink controls.
+Images,
 vector/PNG clipboard and cross-device synchronization are outside this delivery.
 Roboto glyph coverage remains the existing shared font's limitation: the test's
 Japanese text round-trips as UTF-8 but is visibly rendered with fallback boxes.
@@ -72,6 +74,48 @@ it does not establish physical touch/pressure, Safari or native Mali behavior.
 The probe writes Draw objects and a Relay draft; public URLs require its explicit
 `--allow-public-edits` flag. It never presses Send.
 
+## Focused follow-up
+
+All/None selection actions are available without modifiers. The existing
+`shared_touch_tracing_syncs` integration now also box-selects an ink
+stroke with text, changes and undoes their mixed colors, moves both through a
+text hit, and verifies the authoritative translations and one-step move Undo.
+The move inverse leaves both original colors intact. It passed after the final
+core change. The scene-budget regression now includes the full 64-object mix
+(32 text and 32 ink), preserving the 32-fragment limit with all editor panels.
+It passed at the named viewport/zoom combinations above.
+
+The expanded browser probe verifies Red, Thick, Pressure/speed and 50% opacity
+through selected-object controls, applies Green to a mixed group, undoes back to
+mixed values, performs box/move gestures and exercises all five zoom commands. Its group movement
+is verified authoritatively by the core integration; the browser journey supplies
+input/render integration evidence. Shared toggle metadata now exposes selected
+tools/properties through HTML `aria-pressed`. An initial probe could not observe
+selected state because these were ordinary HTML buttons; the corrected bridge
+and rerun passed. A separate core regression confirms Help blocks direct Delete
+shortcuts and Copy/Paste behind its modal barrier, while Close remains available.
+The Web/Wasm and ARMv7 builds passed again with these changes. Physical iPad/Frame
+input and rendering remain pending.
+
+[Mixed selection capture](draw-text-clipboard-2026-11-24/draw-mixed-style.png)
+shows the combined scrolling properties panel. The updated structured result
+also records release-control v1 and the negotiated v46 state protocol.
+
+The existing ARM64 Linux build container also completed:
+
+```sh
+cargo build --release --locked -p otrios-dashboard --features canvas,server \
+  --bin canvas-server --bin dashboard-server --target aarch64-unknown-linux-gnu
+```
+
+A separate `dashboard-server` process bound only container loopback, recovered
+its generated app catalog and returned HTTP 200 with `status: ok` on `/health`.
+The [startup result](draw-text-clipboard-2026-11-24/linux-startup.json) is retained.
+An initial single health request raced asynchronous app recovery and returned
+503; waiting for that same process's readiness succeeded. The temporary process
+and state were removed. This qualifies Linux binary startup with the local
+fixture; it does not qualify a signed release, live deployment or Linux IPC.
+
 ## Deployment access blocker
 
 The existing public authority is the OrbStack VM on SPD Studio 1. Its known SSH
@@ -88,3 +132,11 @@ qualify a v46/extended-state-compatible rollback, then update authority and Fram
 in the existing release workflow and run the focused public cross-app journey.
 Retaining a v45 binary alone is insufficient rollback qualification after v46
 editor state has been written. The active goal remains unfinished.
+
+A fresh read of the live manifest again verified with the existing publisher key.
+Although the older local store has matching update-contract identities for many
+apps, 18 authority bundle files differ or are absent, including current Home,
+Monitoring, Playground and Draw metadata/UI. Preparing the candidate from that
+older store would fail to preserve the authoritative installed baseline. Signed
+closure and rollback qualification therefore also await Studio access; matching
+contract IDs alone are not evidence of identical installed bytes.
