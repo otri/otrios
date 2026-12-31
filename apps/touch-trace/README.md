@@ -32,12 +32,15 @@ current values for Redo, including intervening peer edits. History is local and
 bounded; navigation/reload does not persist it. Camera and clipboard are not
 shared app data.
 
-Limits are 64 live objects, 12,288 total points, 256 GPU chunks, 4 KiB per text
-object and 32 text line fragments across the drawing. Capacity rejects new edits
-rather than evicting live editor objects. Text is initially an annotation layer
-above ink. See [RFC 0040](../../docs/rfcs/0040-draw-editor.md) for the active
+Limits are 254 live objects, 12,288 total points, 256 GPU chunks, 4 KiB per text
+object and 32 text line fragments across the drawing. Each object and each
+undo receipt must fit a 64 KiB register. A large erase may require smaller
+selections. New edits never evict live artwork. Deleted identities retain their
+painter positions independently of reusable storage slots, up to 254 records.
+Text is initially an annotation layer above ink. See [RFC 0040](../../docs/rfcs/0040-draw-editor.md) for the active
 implementation profile and follow-ups, and [RFC 0041](../../docs/rfcs/0041-common-clipboard.md)
-for clipboard ownership and lifetime. Deployment/live acceptance are pending.
+for clipboard ownership and lifetime. See the
+[document storage deployment](../../docs/experiments/draw-document-2026-12-31.md).
 
 Calibration, legacy local ink and the Components pad's shared ghost trails remain
 independent modes.

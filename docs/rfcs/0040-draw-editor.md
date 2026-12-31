@@ -60,10 +60,25 @@ for erase) at authority admission. Undo/Redo intentionally omit that preconditio
 and capture the value actually overwritten as the opposite operation's inverse.
 The authority publishes the complete batch and its receipt together. A conflict
 publishes no partial object changes. History is local, limited to 32 actions and
-4 MiB combined inverse data; a reused deleted slot can make restoration
-unavailable. It never recreates an object just to apply a property inverse.
+4 MiB combined inverse data. Trimming history leaves the shared document intact.
+A property inverse never recreates a deleted object.
 
-The implementation is bounded to 64 live objects, 12,288 total points, 256 GPU
+In v47 the head records up to 254 deleted identities and their painter order.
+Live leaves can be reused immediately. A restore allocates any free leaf and
+returns to its previous painter position. When deletion records fill, earlier
+records expire in painter order, preserving the current batch's inverse. Expired
+restores fail explicitly. The first write converts legacy ring order and v46
+deleted leaves without replacing live object IDs. The signed app's legacy
+`max_segments` field remains 64 for UI compatibility.
+
+One atomic publication allows 256 Merkle edits. Reserving the head and writer
+receipt leaves 254 object leaves, so a full-board Clear fits the edit count.
+Drawing commands use the 512 KiB state envelope in both directions. Individual
+object leaves and inverse receipts must each fit a 64 KiB register. Large edits
+can therefore fail before reaching the object count. Rejection leaves the
+drawing unchanged. The independent pending queue holds up to 65 commands.
+
+The implementation is bounded to 254 live objects, 12,288 total points, 256 GPU
 chunks and 4 KiB per text object. Text additionally admits at most **32 line
 fragments** across the drawing (conservative 237-byte fragments, including empty
 lines), keeping the combined editor beneath the existing 512-node scene limit.
@@ -91,7 +106,7 @@ variation. The admitted Roboto profile preserves UTF-8 text but displays fallbac
 for characters outside its coverage; no new script shaping/font fallback engine
 is added. Physical iPad pressure, Safari direct-touch behavior and Frame
 performance require device acceptance. No such result is implied by compilation
-or by headless Chromium checks. State protocol is v46; release-control opening
+or by headless Chromium checks. State protocol is v47; release-control opening
 hello remains v1. Deployment must update the authority and clients together and
 qualify a rollback capable of reading the extended object fields.
 

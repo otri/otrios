@@ -55,24 +55,7 @@ impl View {
                     match self.editor.tool {
                         Tool::Hand => {}
                         Tool::Pen if editable => {
-                            let live = self
-                                .editor
-                                .board
-                                .strokes
-                                .iter()
-                                .filter(|s| !s.deleted)
-                                .collect::<Vec<_>>();
-                            let points: usize = live.iter().map(|s| s.points.len()).sum();
-                            let chunks: usize = live
-                                .iter()
-                                .filter(|s| s.text.is_none())
-                                .map(|s| s.points.len().saturating_sub(1).max(1).div_ceil(63))
-                                .sum();
-                            self.editor.ink_limit = if live.len() < 64 && chunks < 256 {
-                                (12_288usize.saturating_sub(points)).min((256 - chunks) * 63 + 1)
-                            } else {
-                                0
-                            };
+                            self.editor.ink_limit = self.editor.board.pen_capacity();
                             if self.editor.ink_limit == 0 {
                                 self.editor.message =
                                     "Drawing is full; erase objects before drawing".into();
@@ -147,6 +130,12 @@ impl View {
                     }
                 }
                 let point = self.point(p, extent);
+                if self.active.as_ref().is_some_and(|(_, s)| {
+                    s.points.len() >= self.editor.ink_limit && s.points.last() != Some(&point)
+                }) {
+                    self.active = None;
+                    self.editor.message = "Stroke exceeds remaining drawing capacity".into();
+                }
                 if let Some((_, stroke)) = &mut self.active {
                     if stroke.points.len() < self.editor.ink_limit
                         && stroke.points.last() != Some(&point)
@@ -200,9 +189,7 @@ impl View {
             if phase == PointerPhase::Up {
                 if let Some((_, mut stroke)) = self.active.take() {
                     let point = self.point(p, extent);
-                    if stroke.points.last() != Some(&point)
-                        && stroke.points.len() < self.editor.ink_limit
-                    {
+                    if stroke.points.last() != Some(&point) {
                         stroke.points.push(point);
                         stroke.widths.push(*stroke.widths.last().unwrap_or(&128));
                     }
@@ -264,7 +251,10 @@ impl View {
     }
     pub fn preview_board(&self, board: &state::Drawing) -> state::Drawing {
         let mut b = board.clone();
-        if let Some((_, active)) = &self.active {
+        if let Some((_, active)) = &self.active
+            && active.epoch == b.epoch
+            && active.points.len() <= b.pen_capacity()
+        {
             b.strokes.push(active.clone());
         }
         if let Some(d) = &self.editor.draft
@@ -276,7 +266,8 @@ impl View {
                 .sum::<usize>()
                 + state::drawing::text_fragments(d.buffer.text())
                 <= otrios_interfaces::drawing::MAX_TEXT_FRAGMENTS
-            && (d.id.is_some() || b.strokes.iter().filter(|s| !s.deleted).count() < 64)
+            && (d.id.is_some()
+                || b.strokes.iter().filter(|s| !s.deleted).count() < state::drawing::MAX_OBJECTS)
         {
             if let Some(id) = d.id {
                 if let Some(s) = b.strokes.iter_mut().find(|s| s.id == id) {

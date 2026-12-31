@@ -65,7 +65,7 @@ try{
  console.log('DRAWING_ACCEPTANCE',JSON.stringify({pen:true,undo:true,redo:true,erase_cancel:true,erase_commit:true,objects:(await resources()).drawing.segments,phone_panel:(await resources()).drawing.panel}));
  await click('Close panel');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);await new Promise(r=>setTimeout(r,300));
  if(errors.length)throw Error(JSON.stringify(errors));
- if(hello?.version!==1||hello.state_protocol!==arg('--protocol','otrios-canvas-sync-v46'))throw Error('Unexpected opening negotiation');
+ if(hello?.version!==1||hello.state_protocol!==arg('--protocol','otrios-canvas-sync-v47'))throw Error('Unexpected opening negotiation');
  const result={passed:true,authority:baseUrl,release_control:hello.version,state_protocol:hello.state_protocol,text_round_trip:true,relay_messages_sent:0,pen:true,undo_redo:true,erase_cancel:true,erase_commit:true,zoom_reset:(await resources()).drawing.zoom===1,phone_properties:true,styled_controls:true,mixed_properties:true,group_move_gesture:true,all_zoom_commands:true,runtime_exceptions:errors.length};
  await writeFile(join(output,'acceptance.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result));
  const shot=await call('Page.captureScreenshot',{format:'png'},sessionId);await writeFile(join(output,'draw-desktop.png'),Buffer.from(shot.data,'base64'));

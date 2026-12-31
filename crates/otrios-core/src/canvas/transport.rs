@@ -688,8 +688,8 @@ pub fn decode_state_request(bytes: &[u8]) -> Result<StateRequest> {
         let message = match r.u8()? {
             40 => {
                 let sequence = r.u64()?;
-                let bytes = r.blob(8192)?;
-                crate::flex_guard::validate(&bytes, 16, 4096, 8192)?;
+                let bytes = r.blob(MAX_BYTES)?;
+                crate::flex_guard::validate(&bytes, 32, MAX_BYTES * 2, MAX_BYTES)?;
                 let command = flexbuffers::from_slice(&bytes).map_err(err)?;
                 super::state::drawing::validate_command(&command)?;
                 if flexbuffers::to_vec(&command).map_err(err)? != bytes {
